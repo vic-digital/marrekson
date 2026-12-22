@@ -319,7 +319,7 @@ export function createFamily(root: HTMLElement, ctx: FamilyContext) {
   // ---------- Character Tree ----------
   function renderCharacter(g: Graph, bar: HTMLElement) {
     const withFamily = [...g.people.values()].filter((p) => p.entry && related(g, p.id)).sort((a, b) => a.name.localeCompare(b.name));
-    if (!g.people.has(focus) || !related(g, focus)) focus = withFamily.find((p) => p.name === 'Jovid')?.id || withFamily[0]?.id || '';
+    if (!g.people.has(focus) || !related(g, focus)) focus = withFamily[0]?.id || '';
     const pick = el('select', { className: 'family-pick', 'aria-label': 'Whose tree' });
     for (const p of withFamily) pick.append(el('option', { value: p.id }, p.name));
     pick.value = focus;

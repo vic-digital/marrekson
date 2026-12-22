@@ -3299,7 +3299,7 @@ function paintProjectWords() {
 
 // ---------- boot ----------
 async function boot() {
-  if (DEMO) mountDemoBar();
+  if (DEMO) mountDemoBar(saveNow);
   overlay = await store.getOverlay();
   try {
     index = await api.index();

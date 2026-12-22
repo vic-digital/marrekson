@@ -16,7 +16,7 @@ const demo = import.meta.env.PUBLIC_DEMO === '1';
     <script is:inline>{ const pr = localStorage.getItem('marrekson-project') || ''; const own = pr && localStorage.getItem('project-own-look:' + pr) === 'on'; const t = localStorage.getItem(own ? 'p:' + pr + ':writer-theme' : 'writer-theme') || 'dark'; document.documentElement.dataset.theme = t === 'teal' ? 'dark' : t; if (t === 'teal') document.documentElement.dataset.chrome = 'teal'; }</script>
   </head>
   <body class:list={[{ demo }]}>
-    {demo && <div id="demo-bar" role="note"><span><strong>Demo.</strong> Try anything. Your changes stay in this browser, and nobody else sees them.</span> <button id="demo-reset" type="button">Start over</button></div>}
+    {demo && <div id="demo-bar" role="note"><span><strong>Demo.</strong> Try anything. Your work is kept in this browser, on this computer, and nobody else sees it.</span> <button id="demo-download" type="button" title="Every file of this project in one .zip, ready to move into the full app">Download project</button> <button id="demo-reset" type="button">Start over</button></div>}
     <header id="bar">
       <div class="bar-left">
       <a id="brand" href="/write/" title="Marrekson"><img class="brand-on-dark" src="/brand/marrekson-light-text.png" alt="Marrekson" /><img class="brand-on-light" src="/brand/marrekson-dark-text.png" alt="Marrekson" /></a>

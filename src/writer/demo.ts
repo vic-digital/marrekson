@@ -138,8 +138,26 @@ let leaving = false;
 // Registered before the app's own listeners: "Start over" already asked, so skip the "unsaved changes" question.
 if (DEMO) window.addEventListener('beforeunload', (e) => { if (leaving) e.stopImmediatePropagation(); });
 
-/** The strip across the top: what the demo is, and Start over. */
-export function mountDemoBar() {
+/** Every file of the open project in one .zip. Put in an empty repository, they are a project in the full app. */
+async function downloadProject() {
+  const files = await load();
+  const { zipSync, strToU8 } = await import('fflate');
+  const name = slugify(splitFrontmatter(files['marrekson.md'] || '').data.name) || 'marrekson-project';
+  const zip = zipSync(Object.fromEntries(Object.entries(files).map(([p, text]) => [p, strToU8(text)])));
+  const url = URL.createObjectURL(new Blob([zip as BlobPart], { type: 'application/zip' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: `${name}.zip` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+/** The strip across the top: what the demo is, Download project and Start over. */
+export function mountDemoBar(saveNow: () => Promise<void>) {
+  // Asks the browser not to clear this work when it tidies up. It may say no.
+  void navigator.storage?.persist?.().catch(() => false);
+  const down = document.getElementById('demo-download');
+  if (down) down.onclick = async () => { await saveNow(); await downloadProject(); };
   const btn = document.getElementById('demo-reset');
   if (!btn) return;
   btn.onclick = () => {
