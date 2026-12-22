@@ -221,7 +221,10 @@ body.focus #brand { display: none; }
 .cx-status { font-size: 12px; color: var(--muted); border: 1px dashed var(--faint); border-radius: 99px; padding: 0 8px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--muted)); flex: none; margin-top: 5px; }
 
-.cm-tooltip.cm-tooltip-hover { border: 1px solid var(--rule); background: var(--paper); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12); }
+/* The hover card stands off the page: a lifted background, a clear edge and a deep shadow, in both themes. */
+.cm-tooltip.cm-tooltip-hover { border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--faint)); background: #fff; border-radius: 10px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14), 0 12px 36px rgba(0, 0, 0, 0.28); }
+:root[data-theme='dark'] .cm-tooltip.cm-tooltip-hover { background: #352e42; border-color: color-mix(in srgb, var(--accent) 60%, var(--faint)); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 4px 22px rgba(0, 0, 0, 0.4); }
+:root[data-theme='dark'] .cm-tooltip-hover .cx-tip small { color: #c3bbcf; }
 .cx-tip { padding: 10px 12px; max-width: 320px; font-family: system-ui, sans-serif; font-size: 13px; color: var(--ink); }
 .cx-tip-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .cx-tip p { margin: 6px 0 4px; line-height: 1.45; }
