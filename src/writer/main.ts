@@ -28,7 +28,7 @@ import { createTimeline, type Timeline } from './timeline';
 import { createFamily, type Family } from './family';
 import { createGrid, type Grid } from './grid';
 import { createPlayer, withMusic } from './music';
-import { folderRank, folderOrder, ROLES, roleOf, resolveRef, primaries, isSecondary, isUnderRole, ownerOf, plotlineCharacters, withInheritedLook, lensList, lensOf, loadLenses, saveLenses } from './groups';
+import { folderRank, folderOrder, ROLES, roleOf, resolveRef, primaries, isSecondary, isUnderRole, ownerOf, plotlineCharacters, withInheritedLook, povColor, lensList, lensOf, loadLenses, saveLenses } from './groups';
 import type { Entry, TreeFile, WriterIndex } from './types';
 import '@fontsource/literata/400.css';
 import '@fontsource/literata/400-italic.css';
@@ -501,10 +501,7 @@ function renderEntry(body: HTMLElement, e: Entry, center = false) {
 }
 
 // The color of a chapter's point-of-view character, for chapter titles.
-function povColor(path: string) {
-  const pov = String(chapterData(path)?.pov || '').trim();
-  return pov ? resolveRef(entries, pov)?.color || '' : '';
-}
+const chapterColor = (path: string) => povColor(entries, chapterData(path)?.pov);
 
 // ---------- appears in ----------
 // Which chapters mention an entry, found with the same name matching that colors the text.
@@ -1587,7 +1584,7 @@ function renderNav() {
       if (isCardPath(path)) continue;
       const d = chapterData(path);
       const btn = el('button', { type: 'button', className: 'chapter', title: String(d?.alt_title || '') || undefined }, shortTitle(chapterTitle(path)));
-      const pc = povColor(path);
+      const pc = chapterColor(path);
       if (pc) btn.style.setProperty('--pov', pc);
       if (current?.path === path) btn.setAttribute('aria-current', 'true');
       btn.onclick = () => { setMode('write'); void openFile(path); document.body.classList.remove('nav-open'); };

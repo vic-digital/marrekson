@@ -11,7 +11,7 @@ import { parseWhen, whenOf, formatKey, type When } from './dates';
 import type { Entry } from './types';
 import type { OrderChange } from './main';
 import { washStyle } from './wash';
-import { primaries } from './groups';
+import { povColor, primaries } from './groups';
 
 export interface TimelineContext {
   books: () => Book[];
@@ -29,7 +29,7 @@ export interface TimelineContext {
 }
 
 type Kind = 'chapter' | 'card' | 'event' | 'history' | 'life';
-interface Item { kind: Kind; ref: string; title: string; badge: string; when: When; cols: Set<string>; tip: string; pov?: string }
+interface Item { kind: Kind; ref: string; title: string; badge: string; when: When; cols: Set<string>; tip: string; pov?: string; lead?: string }
 
 const HISTORY = 'history';
 const COL_W = 190;
@@ -127,7 +127,7 @@ export function createTimeline(root: HTMLElement, ctx: TimelineContext) {
       const title = isCard ? ctx.title(path) : String(d?.alt_title || '') || ctx.title(path).replace(/^Chapter \d+:\s*/, '');
       const num = Number(d?.chapter);
       items.push({
-        kind: isCard ? 'card' : 'chapter', ref: path, title, when, cols, pov: d?.pov ? keyFor(String(d.pov)) : undefined,
+        kind: isCard ? 'card' : 'chapter', ref: path, title, when, cols, pov: d?.pov ? keyFor(String(d.pov)) : undefined, lead: povColor(ctx.entries(), d?.pov),
         badge: `${v.multi && b.abbr ? `${b.abbr} ` : ''}${isCard ? (d?.kind === 'lore' ? 'Lore' : 'Plan') : Number.isFinite(num) ? (num === 0 ? 'Prologue' : `${W().ch.charAt(0)}${W().ch.slice(1).toLowerCase()} ${num}`) : `#${i + 1}`}`,
         tip: [ctx.title(path), String(d?.summary || '')].filter(Boolean).join('\n\n'),
       });
@@ -175,7 +175,7 @@ export function createTimeline(root: HTMLElement, ctx: TimelineContext) {
     const range = it.when.end > it.when.start && !it.when.rough ? `to ${it.when.end.toString().slice(0, 4) === it.when.start.toString().slice(0, 4) ? short(it.when.end) : formatKey(it.when.end)}` : '';
     const mention = !!it.pov && it.pov !== col;
     // Like the board: a soft wash of the point-of-view color, with the left edge at full strength.
-    const lead = it.pov ? byId.get(it.pov)?.color : '';
+    const { lead } = it;
     const node = el('button', { type: 'button', className: `tl-item tl-${it.kind}${mention ? ' tl-mention' : ''}${lead ? ' tl-pov' : ''}`, title: `${mention ? 'Named in this chapter. ' : ''}${it.tip || it.title}`, style: washStyle(lead) },
       it.badge ? el('span', { className: 'tl-badge' }, it.badge) : '',
       el('span', { className: 'tl-title' }, it.title),
@@ -236,6 +236,7 @@ export function createTimeline(root: HTMLElement, ctx: TimelineContext) {
     undated.forEach(({ path, book: b }) => {
       const d = ctx.data(path) || {};
       const label = `${multi && b.abbr ? `${b.abbr} · ` : ''}${path.includes('/cards/') ? `Card: ${d.title || !multi ? ctx.title(path) : ctx.title(path).replace(`${b.abbr} `, '')}` : ctx.title(path)}`;
+      const lead = povColor(ctx.entries(), d.pov);
       const input = el('input', { placeholder: 'date…', value: String(d.dates || '') });
       const hint = el('small', { className: 'quiet' }, d.dates ? 'Can’t read this date yet' : '');
       input.addEventListener('input', () => {
@@ -246,7 +247,7 @@ export function createTimeline(root: HTMLElement, ctx: TimelineContext) {
         if (!v.trim() || v.trim() === String(d.dates || '')) return;
         void saveDate(b, path, v.trim());
       });
-      ul.append(el('li', {}, el('span', { className: 'tl-ulabel' }, label), input, hint));
+      ul.append(el('li', {}, el('span', { className: `tl-ulabel${lead ? ' tl-upov' : ''}`, style: washStyle(lead) || undefined, title: d.pov ? `Point of view: ${linkLabel(String(d.pov))}` : undefined }, label), input, hint));
     });
     det.append(ul);
     return det;

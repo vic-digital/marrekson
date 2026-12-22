@@ -4,7 +4,7 @@ import { linkLabel, linkTarget } from './frontmatter';
 import type { Entry } from './types';
 
 /** Types in the order the codex lists them come from the codex settings. */
-import { getSettings } from './settings';
+import { getSettings, withDefaults } from './settings';
 export { folderRank, folderOrder } from './settings';
 
 export const ROLES = [
@@ -90,3 +90,9 @@ export function loadLenses(): Set<string> {
   return new Set(LENSES.filter((l) => l.on).map((l) => l.id));
 }
 export const saveLenses = (on: Set<string>) => localStorage.setItem(LENS_KEY, JSON.stringify([...on]));
+
+/** The color a point-of-view character has in the text: its own, its primary's, its role's, or the plain character color. Empty when the name has no codex entry. */
+export function povColor(entries: Entry[], pov: unknown): string {
+  const e = resolveRef(entries.filter((x) => x.folder === 'characters'), String(pov || ''));
+  return e ? withDefaults(withInheritedLook(entries, e), roleOf(e)).color || 'var(--cx-characters)' : '';
+}

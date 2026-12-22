@@ -7,7 +7,7 @@ import { setBox } from './setbox';
 import { isPrologue, labels, cardKind, type Book, type Section } from './book';
 import { scope as currentScope, scopeBook, scopeBooks as booksInScope, scopeControl } from './scope';
 import { washStyle } from './wash';
-import { primaries } from './groups';
+import { povColor, primaries } from './groups';
 import { Header, splitFile } from './frontmatter';
 import type { Entry } from './types';
 import type { Scrap } from './scraps';
@@ -84,10 +84,7 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
     if (isCard(p)) return 'idea';
     return s === 'draft' ? 'drafting' : 'written';
   };
-  const leadColor = (pov: string) => {
-    const e = ctx.entries().find((x) => x.folder === 'characters' && x.name === pov);
-    return e?.color || '';
-  };
+  const leadColor = (pov: string) => povColor(ctx.entries(), pov);
   const cardTitle = (p: string) => {
     const d = ctx.data(p) || {};
     if (isCard(p)) return `${lab.get(p) || ''} ${String(d.title || '').trim()}`.trim() || 'Untitled card'; // the book tag beside it completes "MK 2A"
@@ -194,7 +191,7 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
       className: `card card-${kindOf(path)}${isCard(path) ? ` kind-${cardKind(d)}` : ''} st-${status}${selected.has(path) ? ' selected' : ''}${open.has(path) ? ' open' : ''}${ctx.currentPath() === path ? ' current' : ''}`,
       draggable: true,
       'data-path': path,
-      style: color && !isCard(path) ? washStyle(color) : color ? `--lead: ${color}` : undefined,
+      style: washStyle(color) || undefined,
       title: subtitle(path) || String(d.summary || '') || undefined,
     });
     const twirl = el('button', { type: 'button', className: 'twirl', title: 'Show the summary', 'aria-expanded': String(open.has(path)) }, open.has(path) ? '▾' : '▸');

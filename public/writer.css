@@ -504,6 +504,7 @@ body.mode-timeline #words { display: none; }
 .tl-undated ul { list-style: none; margin: 0; padding: 0; max-height: 34vh; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 2px 18px; }
 .tl-undated li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 .tl-ulabel { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-ulabel.tl-upov { background: color-mix(in srgb, var(--lead) var(--wash, 16%), var(--paper)); border-left: 3px solid var(--lead); border-radius: 4px; padding: 1px 6px; }
 .tl-undated input { width: 130px; border: 1px solid var(--rule); border-radius: 6px; padding: 3px 6px; background: var(--paper); font-size: 13px; }
 .tl-undated small { width: 110px; font-size: 11px; }
 .tl-scroll { flex: 1; min-height: 0; overflow: auto; }
@@ -733,8 +734,8 @@ dialog label.check { flex-direction: row; align-items: center; gap: 6px; }
 .confirm-row .danger:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* Board cards take a soft wash of the point-of-view color. */
-.card[style*='--lead'] { background: color-mix(in srgb, var(--lead) var(--wash, 16%), var(--paper)); border-color: color-mix(in srgb, var(--lead) 30%, var(--rule)); }
-.card[style*='--lead']:hover { border-color: color-mix(in srgb, var(--lead) 55%, var(--rule)); }
+.card[style*='--lead'] { background: color-mix(in srgb, var(--lead) var(--wash, 16%), var(--paper)); border-color: color-mix(in srgb, var(--lead) 30%, var(--rule)); border-left-color: var(--lead); }
+.card[style*='--lead']:hover { border-color: color-mix(in srgb, var(--lead) 55%, var(--rule)); border-left-color: var(--lead); }
 
 /* Timeline entries take the same point-of-view wash as board cards. Mentions in other columns stay lighter. */
 .tl-item.tl-pov { background: color-mix(in srgb, var(--lead) var(--wash, 16%), var(--paper)); border-color: color-mix(in srgb, var(--lead) 30%, var(--rule)); border-left-color: var(--lead); color: var(--ink); }
@@ -843,6 +844,8 @@ body.grid-open #editor, body.grid-open #board, body.grid-open #timeline, body.gr
 .book-tag { flex: none; font: 600 10.5px/1 system-ui, sans-serif; letter-spacing: 0.03em; color: #1b1712; background: var(--faint); border-radius: 4px; padding: 3px 5px; }
 .card.kind-plan { border-style: dashed; border-left-style: dashed; background: color-mix(in srgb, var(--paper) 70%, transparent); }
 .card.kind-lore { border-style: dotted; border-left-style: dotted; background: color-mix(in srgb, #0e7490 10%, var(--paper)); }
+/* A point-of-view color shows on plan and lore cards too; the dashed edge still tells them from chapters. */
+.card.kind-plan[style*='--lead'], .card.kind-lore[style*='--lead'] { background: color-mix(in srgb, var(--lead) var(--wash, 16%), var(--paper)); border-left-style: solid; }
 .card.kind-plan .card-title, .card.kind-lore .card-title { font-style: italic; }
 .card-add { position: absolute; right: -11px; top: 50%; transform: translateY(-50%); z-index: 3; width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 1px solid var(--rule); background: var(--paper); color: var(--accent); font-size: 14px; line-height: 1; opacity: 0; }
 .size-list .card-add, .size-full .card-add { right: auto; left: 50%; top: auto; bottom: -10px; transform: translateX(-50%); }
