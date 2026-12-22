@@ -10,17 +10,21 @@ role: primary
 secondary_to: ""
 nation: ""
 organizations: []
-parents: []
+parents:
+  - "[[tom|Tom]]"
 adoptive_parents: []
-spouse: ""
-children: []
+spouse: "[[tom|Tom]]"
+children:
+  - "[[tom|Tom]]"
 born: "1903"
 died: ""
 tags: []
 track: true
 match_case: true
-color: ""
-style: ""
+color: "#dc2626"
+style:
+  - text
+  - box
 status: draft
 ---
 
