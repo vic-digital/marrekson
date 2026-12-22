@@ -3398,7 +3398,13 @@ type Main = 'write' | 'plan' | 'codex';
 const mainOf = (m: Mode): Main => (m === 'board' || m === 'timeline' ? 'plan' : m === 'codex' || m === 'family' ? 'codex' : 'write');
 let mode: Mode = 'write';
 let booted = false;
+const bodyOf = (path: string) => {
+  if (current?.path === path) return bodyText();
+  const info = bookOf(path)?.info.get(path);
+  return info ? splitFile(info.text).body : '';
+};
 const board: Board = createBoard($('board'), {
+  body: bodyOf,
   books: () => [...bookDocs.values()],
   currentBook: () => (current ? bookOf(current.path) : undefined),
   data: chapterData,
@@ -3439,11 +3445,7 @@ const timeline: Timeline = createTimeline($('timeline'), {
   currentBook: () => (current ? bookOf(current.path) : undefined),
   data: chapterData,
   title: chapterTitle,
-  body: (path) => {
-    if (current?.path === path) return bodyText();
-    const info = bookOf(path)?.info.get(path);
-    return info ? splitFile(info.text).body : '';
-  },
+  body: bodyOf,
   entries: () => entries,
   applyOrder,
   runTask: runBookTask,

@@ -416,6 +416,11 @@ body.mode-board #words { display: none; }
 .card.card-scrap .card-title { font-size: 12.5px; font-style: italic; white-space: normal; line-height: 1.35; }
 .card.card-scrap .tags { padding: 0 6px 5px; }
 .book-art-edit .cal-row label.check { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; }
+.board-levels { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 6px 16px; border-bottom: 1px solid var(--rule); font-size: 13px; color: var(--muted); background: var(--paper); }
+.board-levels .lens-label { font-weight: 600; }
+.board-levels label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.board-levels input { accent-color: var(--accent); margin: 0; }
+.board-levels .levels-gap { width: 1px; height: 16px; background: var(--rule); }
 .part-head { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 14px 0 6px; display: flex; align-items: center; gap: 6px; }
 .part-head small { font-weight: 400; opacity: 0.7; }
 .lane-head { color: var(--lead, var(--muted)); }

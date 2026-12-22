@@ -7,8 +7,9 @@ import { setBox } from './setbox';
 import { isPrologue, labels, cardKind, type Book, type Section } from './book';
 import { scope as currentScope, scopeBook, scopeBooks as booksInScope, scopeControl } from './scope';
 import { washStyle } from './wash';
-import { povColor, primaries } from './groups';
-import { Header, splitFile } from './frontmatter';
+import { povColor, primaries, resolveRef, roleOf } from './groups';
+import { Matcher } from './matcher';
+import { Header, splitFile, linkLabel } from './frontmatter';
 import type { Entry } from './types';
 import type { Scrap } from './scraps';
 import { softDate } from './dates';
@@ -20,6 +21,8 @@ export interface BoardContext {
   currentBook: () => Book | undefined;
   data: (path: string) => Record<string, unknown> | undefined;
   title: (path: string) => string;
+  /** The written text of an item, without its header. */
+  body: (path: string) => string;
   entries: () => Entry[];
   applyOrder: (book: Book, message: string, change?: OrderChange) => Promise<void>;
   runTask: (task: () => Promise<void>) => Promise<void>;
@@ -49,6 +52,10 @@ export interface BoardContext {
 
 type Size = 'list' | 'headline' | 'index' | 'full' | 'grid';
 type Group = 'sections' | 'characters';
+/** The levels in the By character view, in the order they are listed. */
+const LEVELS = [['pov', 'POV'], ['secondary', 'Secondary'], ['tertiary', 'Tertiary'], ['incidental', 'Incidental']] as const;
+type Level = typeof LEVELS[number][0];
+interface Lane { key: string; name: string; level: Level; paths: string[] }
 interface Target { book: Book; index: number; section?: Section; pov?: string }
 const STATUSES = ['idea', 'planned', 'drafting', 'written'];
 
@@ -65,9 +72,15 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string,
 export function createBoard(root: HTMLElement, ctx: BoardContext) {
   let size: Size = (localStorage.getItem('board-size') as Size) || 'headline';
   let group: Group = localStorage.getItem('board-group') === 'characters' ? 'characters' : 'sections';
+  const levels = new Set<Level>((() => {
+    try { const x = JSON.parse(localStorage.getItem('board-levels') || 'null'); if (Array.isArray(x)) return LEVELS.map(([id]) => id).filter((id) => x.includes(id)); } catch { /* fall through */ }
+    return LEVELS.map(([id]) => id);
+  })());
+  let leadsOnly = localStorage.getItem('board-leads-only') === '1';
   const selected = new Set<string>();
   const open = new Set<string>();
   let dragging: string[] = [];
+  let menuLane = ''; // By character shows an item once per character, so the open menu belongs to one of its copies
   let draggingScrap: Scrap | null = null;
   let menuFor = '';
   let armedDelete = '';
@@ -99,7 +112,9 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
     if (!from) return;
     paths = paths.filter((p) => bookOfPath(p) === from);
     selected.clear();
-    if (from !== t.book) return ctx.transfer(paths, from, t.book, t.index, { section: t.section, pov: t.pov }).then(() => render());
+    // Dropped on a character who is already in it: that only reorders, and the point of view stays.
+    const setsPov = (p: string) => t.pov !== undefined && String(ctx.data(p)?.pov || '') !== t.pov && !(t.pov && charsIn(p).has(charKey(t.pov)));
+    if (from !== t.book) return ctx.transfer(paths, from, t.book, t.index, { section: t.section, pov: paths.every(setsPov) ? t.pov : undefined }).then(() => render());
     const b = from;
     return ctx.runTask(async () => {
       const rels = paths.map((p) => b.rel(p));
@@ -117,7 +132,7 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
       b.story.splice(at, 0, ...rels);
       if (sec && at === headerAt) sec.before = rels[0];
       const fields = new Map<string, Record<string, string>>();
-      for (const p of paths) if (t.pov !== undefined && String(ctx.data(p)?.pov || '') !== t.pov) fields.set(p, { pov: t.pov });
+      for (const p of paths) if (setsPov(p)) fields.set(p, { pov: t.pov! });
       try {
         await ctx.applyOrder(b, paths.length > 1 ? `Move ${paths.length} cards` : `Move ${cardTitle(paths[0])}`, { fields });
       } catch (err) {
@@ -170,36 +185,36 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
   }
 
   function refreshCard(path: string) {
-    const old = root.querySelector(`.card[data-path="${CSS.escape(path)}"]`);
-    if (!old) return;
-    if (size === 'full') { // keep focus in the form: only update the header line
-      const t = old.querySelector('.card-title');
-      if (t) t.textContent = cardTitle(path);
-      return;
+    for (const old of root.querySelectorAll<HTMLElement>(`.card[data-path="${CSS.escape(path)}"]`)) {
+      if (size === 'full') { // keep focus in the form: only update the header line
+        const t = old.querySelector('.card-title');
+        if (t) t.textContent = cardTitle(path);
+      } else old.replaceWith(card(path, old.dataset.lane));
     }
-    old.replaceWith(card(path));
   }
 
   // ---------- rendering ----------
-  function card(path: string) {
+  function card(path: string, lane = '') {
+    const openKey = lane ? `${lane}|${path}` : path;
     const d = ctx.data(path) || {};
     const pov = String(d.pov || '');
     const color = leadColor(pov);
     const status = statusOf(path);
     const b0 = bookOfPath(path);
     const node = el('div', {
-      className: `card card-${kindOf(path)}${isCard(path) ? ` kind-${cardKind(d)}` : ''} st-${status}${selected.has(path) ? ' selected' : ''}${open.has(path) ? ' open' : ''}${ctx.currentPath() === path ? ' current' : ''}`,
+      className: `card card-${kindOf(path)}${isCard(path) ? ` kind-${cardKind(d)}` : ''} st-${status}${selected.has(path) ? ' selected' : ''}${open.has(openKey) ? ' open' : ''}${ctx.currentPath() === path ? ' current' : ''}`,
       draggable: true,
       'data-path': path,
+      'data-lane': lane || undefined,
       style: washStyle(color) || undefined,
       title: subtitle(path) || String(d.summary || '') || undefined,
     });
-    const twirl = el('button', { type: 'button', className: 'twirl', title: 'Show the summary', 'aria-expanded': String(open.has(path)) }, open.has(path) ? '▾' : '▸');
-    twirl.onclick = (e) => { e.stopPropagation(); if (open.has(path)) open.delete(path); else open.add(path); render(); };
+    const twirl = el('button', { type: 'button', className: 'twirl', title: 'Show the summary', 'aria-expanded': String(open.has(openKey)) }, open.has(openKey) ? '▾' : '▸');
+    twirl.onclick = (e) => { e.stopPropagation(); if (open.has(openKey)) open.delete(openKey); else open.add(openKey); render(); };
     const tag = b0 ? el('span', { className: 'book-tag', style: b0.color ? `background: ${b0.color}` : undefined, title: b0.name }, b0.abbr) : '';
     const titleText = el('span', { className: 'card-title' }, cardTitle(path));
     const more = el('button', { type: 'button', className: 'card-more', title: 'Move, open or change' }, '⋯');
-    more.onclick = (e) => { e.stopPropagation(); menuFor = menuFor === path ? '' : path; armedDelete = ''; render(); };
+    more.onclick = (e) => { e.stopPropagation(); menuFor = menuFor === path && menuLane === lane ? '' : path; menuLane = lane; armedDelete = ''; render(); };
     const line = el('div', { className: 'card-line' }, twirl, tag, titleText, more);
     node.append(line);
     const add = el('button', { type: 'button', className: 'card-add', title: 'Add a card after this' }, '+');
@@ -221,15 +236,15 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
         el('span', { className: 'list-pov' }, pov, costar ? el('span', { className: 'list-costar' }, pov ? ` · ${costar}` : costar) : ''),
         el('span', { className: 'list-date', title: d.dates ? `Counts as ${softDate(d.dates, d.end_date)} on the timeline` : '' }, d.dates ? (softDate(d.dates, d.end_date)) : ''),
         el('span', { className: `tag status st-${status}` }, isCard(path) ? cardKind(d) : status)), more);
-      if (open.has(path)) node.append(el('div', { className: 'card-body' }, el('p', {}, String(d.summary || 'No summary yet.')), el('div', { className: 'tags' }, ...tags)));
+      if (open.has(openKey)) node.append(el('div', { className: 'card-body' }, el('p', {}, String(d.summary || 'No summary yet.')), el('div', { className: 'tags' }, ...tags)));
     } else if (size === 'headline') {
-      if (open.has(path)) node.append(el('div', { className: 'card-body' }, sub ? el('em', {}, sub) : '', el('p', {}, String(d.summary || 'No summary yet.')), el('div', { className: 'tags' }, ...tags)));
+      if (open.has(openKey)) node.append(el('div', { className: 'card-body' }, sub ? el('em', {}, sub) : '', el('p', {}, String(d.summary || 'No summary yet.')), el('div', { className: 'tags' }, ...tags)));
     } else if (size === 'index') {
       node.append(el('div', { className: 'card-body' }, sub ? el('em', {}, sub) : '', el('p', { className: 'clip' }, String(d.summary || '')), el('div', { className: 'tags' }, ...tags)));
     } else {
       node.append(fullBody(path, d, tags));
     }
-    if (menuFor === path) node.append(menu(path));
+    if (menuFor === path && menuLane === lane) node.append(menu(path));
 
     node.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).closest('input, textarea, select, button, .card-menu')) return;
@@ -240,7 +255,7 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
       }
       // A plain click shows its details in the side panel.
       root.querySelectorAll('.card.current').forEach((n) => n.classList.remove('current'));
-      node.classList.add('current');
+      root.querySelectorAll(`.card[data-path="${CSS.escape(path)}"]`).forEach((n) => n.classList.add('current'));
       ctx.showChapter(path);
     });
     node.addEventListener('dblclick', (e) => {
@@ -253,7 +268,7 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
       dragging = selected.has(path) ? orderSelected() : [path];
       e.dataTransfer?.setData('text/plain', dragging.join('\n'));
       if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
-      requestAnimationFrame(() => { for (const p of dragging) root.querySelector(`.card[data-path="${CSS.escape(p)}"]`)?.classList.add('dragging'); });
+      requestAnimationFrame(() => { for (const p of dragging) root.querySelectorAll(`.card[data-path="${CSS.escape(p)}"]`).forEach((n) => n.classList.add('dragging')); });
     });
     node.addEventListener('dragend', () => { dragging = []; clearDrop(); root.querySelectorAll('.dragging').forEach((n) => n.classList.remove('dragging')); });
     return node;
@@ -383,13 +398,13 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
   const dropAfter = (e: DragEvent, r: DOMRect) => (size === 'full' || size === 'list' ? e.clientY > r.top + r.height / 2 : e.clientX > r.left + r.width / 2);
 
   // A drop zone: items in it, where a drop lands, and a ghost "Add card" at the end.
-  function zone(b: Book, paths: string[], target: (index: number) => Target, endIndex: number) {
+  function zone(b: Book, paths: string[], target: (index: number) => Target, endIndex: number, lane?: Lane) {
     const z = el('div', { className: `zone story size-${size}${paths.length ? '' : ' empty'}` });
     const indexOf = (p: string) => b.paths.indexOf(p);
-    for (const p of paths) z.append(card(p));
+    for (const p of paths) z.append(card(p, lane?.key));
     const ghost = el('button', { type: 'button', className: 'card ghost-card', title: 'Add a card here' }, '+ Add card');
     ghost.onclick = () => { const t = target(endIndex); void newCard(t.book, t.index, t.section); };
-    z.append(ghost);
+    if (!lane || lane.level === 'pov') z.append(ghost); // the long list of other characters stays free of Add buttons
     z.addEventListener('dragover', (e) => {
       if (!dragging.length && !draggingScrap) return;
       e.preventDefault();
@@ -420,7 +435,97 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
 
   function setSize(s: Size) { size = s; localStorage.setItem('board-size', s); }
 
-  // One book's items: by section (with its headers) or by point of view.
+  // ---------- by character ----------
+  const characters = () => ctx.entries().filter((e) => e.folder === 'characters');
+  const nameOf = (v: unknown) => linkLabel(String(v || '')).trim();
+  /** One key per character, however the name is written; a name with no codex entry keeps its own. */
+  const charKey = (ref: string) => resolveRef(characters(), ref)?.id || `name:${nameOf(ref).toLowerCase()}`;
+  let castSig = '';
+  let matcher: Matcher | null = null;
+  const castCache = new Map<string, { text: string; ids: string[] }>();
+  /** Checked once per drawing: a renamed or new entry means looking through the text again. */
+  function freshMatcher() {
+    const sig = JSON.stringify(ctx.entries().map((e) => [e.id, e.name, e.aliases, e.exclude, e.track, e.match_case]));
+    if (sig !== castSig || !matcher) { castSig = sig; matcher = new Matcher(ctx.entries()); castCache.clear(); }
+    return matcher;
+  }
+  function castOf(path: string): string[] {
+    const chars = characters();
+    // Nothing written yet: the blurb and summary say who is in it.
+    const d = ctx.data(path) || {};
+    const body = ctx.body(path);
+    const text = body.trim() ? body : `${String(d.alt_title || '')}\n${String(d.summary || '')}`;
+    const hit = castCache.get(path);
+    if (hit && hit.text === text) return hit.ids;
+    const known = new Set(chars.map((e) => e.id));
+    const ids = [...new Set((matcher || freshMatcher()).find(text).map((h) => h.entry.id))].filter((id) => known.has(id));
+    castCache.set(path, { text, ids });
+    return ids;
+  }
+  /** Everyone in an item: point of view and co-star, and unless those are all that count, everyone named in it or linked by hand. */
+  function charsIn(path: string): Map<string, string> {
+    const chars = characters();
+    const out = new Map<string, string>(); // key to name
+    const put = (ref: unknown, onlyKnown = false) => {
+      const name = nameOf(ref);
+      if (!name) return;
+      const e = resolveRef(chars, String(ref));
+      if (e) out.set(e.id, e.name); else if (!onlyKnown) out.set(`name:${name.toLowerCase()}`, name);
+    };
+    const d = ctx.data(path) || {};
+    put(d.pov);
+    put(d.costar);
+    if (leadsOnly) return out;
+    const byId = new Map(chars.map((e) => [e.id, e.name]));
+    for (const id of castOf(path)) out.set(id, byId.get(id)!);
+    if (Array.isArray(d.context)) for (const c of d.context) put(c, true);
+    return out;
+  }
+  // POV characters first (the book's leads, then the rest), then secondary, tertiary and incidental, each A to Z.
+  function lanesOf(b: Book, multi: boolean): { lanes: Lane[]; none: string[] } {
+    freshMatcher();
+    const chars = characters();
+    const leads = (b.leads.length ? b.leads : primaries(ctx.entries()).map((e) => e.name)).map((n) => ({ key: charKey(n), name: resolveRef(chars, n)?.name || nameOf(n) }));
+    const leadAt = new Map(leads.map((l, i) => [l.key, i]));
+    const povs = new Set(scopeBooks().flatMap((x) => x.paths).map((p) => ctx.data(p)?.pov).filter((v) => nameOf(v)).map((v) => charKey(String(v))));
+    const levelOf = (key: string): Level => {
+      const e = chars.find((x) => x.id === key);
+      if (leadAt.has(key) || povs.has(key) || (e && roleOf(e) === 'primary')) return 'pov';
+      return e ? roleOf(e) as Level : 'secondary';
+    };
+    const all = new Map<string, Lane>();
+    const lane = (key: string, name: string) => { let l = all.get(key); if (!l) all.set(key, l = { key, name, level: levelOf(key), paths: [] }); return l; };
+    if (!multi) for (const l of leads) lane(l.key, l.name);
+    const none: string[] = [];
+    for (const p of b.paths.filter(shown)) {
+      for (const [key, name] of charsIn(p)) lane(key, name).paths.push(p);
+      if (!nameOf(ctx.data(p)?.pov)) none.push(p);
+    }
+    const rank = (l: Lane) => LEVELS.findIndex(([id]) => id === l.level);
+    const lanes = [...all.values()].filter((l) => levels.has(l.level))
+      .sort((x, y) => rank(x) - rank(y) || (leadAt.get(x.key) ?? 999) - (leadAt.get(y.key) ?? 999) || x.name.localeCompare(y.name));
+    return { lanes, none };
+  }
+  /** The checkboxes above the By character view. */
+  function levelBar() {
+    const box = (label: string, title: string, on: boolean, set: (v: boolean) => void) => {
+      const i = el('input', { type: 'checkbox', checked: on });
+      i.onchange = () => { set(i.checked); render(); };
+      return el('label', { title }, i, label);
+    };
+    const bar = el('div', { className: 'board-levels', role: 'group', 'aria-label': 'Characters to show' }, el('span', { className: 'lens-label' }, 'Show:'));
+    for (const [id, label] of LEVELS) bar.append(box(label, id === 'pov' ? 'Primary characters, and anyone who has a point-of-view chapter or card' : `${label} characters`, levels.has(id), (v) => {
+      if (v) levels.add(id); else levels.delete(id);
+      localStorage.setItem('board-levels', JSON.stringify([...levels]));
+    }));
+    bar.append(el('span', { className: 'levels-gap' }), box('POV / Co-star only', 'List a character only where they are the point of view or the co-star, not where they are just mentioned', leadsOnly, (v) => {
+      leadsOnly = v;
+      localStorage.setItem('board-leads-only', v ? '1' : '0');
+    }));
+    return bar;
+  }
+
+  // One book's items: by section (with its headers) or by character.
   function bookBody(b: Book, multi: boolean) {
     const box = el('div', { className: 'book-body' });
     const storyIdx = (p: string) => b.paths.indexOf(p);
@@ -439,22 +544,16 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
         box.append(zone(b, vis, (index) => ({ book: b, index, section: sec }), end));
       }
     } else {
-      // One lane per lead (the book's leads first), each in story order.
-      const leads = b.leads.length ? b.leads : primaries(ctx.entries()).map((e) => e.name);
-      const lanes = new Map<string, string[]>(leads.map((l) => [l, []]));
-      const other: string[] = [];
-      for (const p of b.paths.filter(shown)) {
-        const pov = String(ctx.data(p)?.pov || '');
-        if (pov) { if (!lanes.has(pov)) lanes.set(pov, []); lanes.get(pov)!.push(p); } else other.push(p);
-      }
-      if (other.length) lanes.set('', other);
-      for (const [pov, paths] of lanes) {
-        if (multi && !paths.length) continue;
-        const color = leadColor(pov);
-        box.append(el('h3', { className: 'part-head lane-head', style: color ? `--lead: ${color}` : undefined }, pov || 'No point of view', el('small', {}, ` ${paths.length}`)));
-        const end = paths.length ? storyIdx(paths.at(-1)!) + 1 : b.story.length;
-        box.append(zone(b, paths, (index) => ({ book: b, index, pov }), end));
-      }
+      const { lanes, none } = lanesOf(b, multi);
+      const add = (lane: Lane, note: string) => {
+        const color = lane.name ? leadColor(lane.name) : '';
+        box.append(el('h3', { className: 'part-head lane-head', style: color ? `--lead: ${color}` : undefined }, lane.name || 'No point of view', el('small', {}, ` ${lane.paths.length}${note ? ` · ${note}` : ''}`)));
+        const end = lane.paths.length ? storyIdx(lane.paths.at(-1)!) + 1 : b.story.length;
+        box.append(zone(b, lane.paths, (index) => ({ book: b, index, pov: lane.name }), end, lane));
+      };
+      for (const lane of lanes) add(lane, lane.level === 'pov' ? '' : lane.level);
+      if (none.length) add({ key: 'none', name: '', level: 'pov', paths: none }, '');
+      if (!lanes.length && !none.length) box.append(el('p', { className: 'quiet' }, 'No characters to show. Tick more levels above.'));
     }
     if (!multi) return box;
     // In Series view each book gets a colored strip down its left side.
@@ -498,6 +597,7 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
       seg('Group', [['sections', 'By section'], ['characters', 'By character']], group, (v) => { group = v as Group; localStorage.setItem('board-group', v); }),
       seg('Size', [['list', 'List'], ['headline', 'Mini cards'], ['index', 'Index cards'], ['full', 'Full cards'], ['grid', 'Bulk grid']], size, (v) => setSize(v as Size)),
       add, count));
+    if (group === 'characters' && size !== 'grid') root.append(levelBar());
     const povList = el('datalist', { id: 'board-pov' });
     for (const e of ctx.entries().filter((x) => x.folder === 'characters')) povList.append(el('option', { value: e.name }));
     root.append(povList);
