@@ -614,14 +614,24 @@ body.mode-timeline #words { display: none; }
 
 body.mode-board #whole, body.mode-timeline #whole, body.mode-family #whole { display: none; }
 /* Spacing is padding, not margin: the editor measures a heading's box to map clicks to text, and margins are invisible to it. */
-.ms-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0; padding: 100px 0 28px; background: linear-gradient(var(--rule), var(--rule)) 0 72px / 100% 1px no-repeat; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; user-select: none; cursor: default; }
+.ms-heading { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; margin: 0; padding: 100px 0 28px; background: linear-gradient(var(--rule), var(--rule)) 0 72px / 100% 1px no-repeat; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; user-select: none; cursor: default; }
 .ms-heading.first { padding-top: 8px; background: none; }
 .ms-heading { position: relative; }
 .ms-section { position: absolute; left: 0; right: 0; top: 30px; text-align: center; font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); }
 .ms-heading.first:has(.ms-section) { padding-top: 52px; }
 .ms-heading.first .ms-section { top: 10px; }
-.ms-title { font-size: 22px; font-weight: 700; color: var(--ink); }
-.ms-sub { flex-basis: 100%; font-size: 14px; color: var(--muted); font-style: italic; }
+.ms-title { font-size: 24px; line-height: 1.3; font-weight: 700; color: var(--ink); }
+.ms-sub { font-size: 14px; color: var(--muted); font-style: italic; }
+
+/* the chapter's own picture, centered under its name */
+.head-pic { width: 100%; padding-top: 14px; display: flex; justify-content: center; line-height: 1.4; }
+.head-frame { position: relative; }
+.head-frame img { display: block; width: 100%; height: auto; border-radius: 6px; }
+.head-frame:hover .para-img-tools { display: flex; }
+.para-img-tools button:disabled { opacity: 0.4; cursor: default; }
+.head-ghost { font-size: 12px; padding: 10px 22px; border: 1.5px dashed var(--rule); border-radius: 8px; background: transparent; color: var(--faint); }
+.head-ghost:hover { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+body.no-graphics .head-pic, body.demo .head-ghost, body.demo .para-ghost, body.demo .export-images { display: none !important; }
 
 /* music player */
 #music-slot { display: contents; }

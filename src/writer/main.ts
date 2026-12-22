@@ -16,7 +16,8 @@ import { parseWhen, softDate, formatKey } from './dates';
 import { attachDatePicker } from './datepicker';
 import { toggleMark, HIGHLIGHTS, type Mark } from './format';
 import { searchPattern, runSearch } from './search';
-import { paraImagesExtension, setParaImages, anchorOf, type ParaImage } from './para-images';
+import { paraImagesExtension, setParaImages, layoutPictures, picturePositions, anchorHere, currentAnchors, type ParaImage } from './para-images';
+import { chapterHeadExtension, setHead, setHeadHooks, HEAD_WIDTH, type HeadPicture } from './chapter-head';
 import { setBox } from './setbox';
 import { commentMarksExtension, setCommentMarks, type CommentMark } from './comment-marks';
 import { manuscriptExtension, joinBook, partsOf, partAt, setHeadings, type Heading } from './manuscript';
@@ -87,8 +88,10 @@ extensions.push(EditorView.updateListener.of((u) => { if (u.docChanged) for (con
 extensions.push(paraImagesExtension({
   url: (key) => `${MEDIA}/${key}`,
   remove: (img) => setParaImage(img, null),
-  replace: (img) => pickParaImage(img.path, img.at, img),
+  replace: (img) => pickParaImage(img),
 }, () => current?.path || ''));
+setHeadHooks({ url: (key) => `${MEDIA}/${key}`, pick: (path) => pickHeadPicture(path), remove: (path) => setHeadPicture(path, null), resize: (path, width) => setHeadPicture(path, undefined, width), word: () => W().chapter });
+extensions.push(chapterHeadExtension);
 extensions.push(commentMarksExtension((id) => openComment(id)));
 extensions.push(manuscriptExtension(() => setStatus('Chapter headings can’t be changed here. Edit inside a chapter.', 'warn')));
 const view = new EditorView({ state: newState('', extensions), parent: $('editor') });
@@ -987,6 +990,7 @@ async function commitPane() {
     if (changed.includes('title') && !isCardPath(path) && current.meta.text('title')) index.chapterTitles[path] = current.meta.text('title');
     paintTitleInfo();
     $('doc-title').textContent = chapterTitle(path);
+    paintHead();
   }
   freshCard = '';
   paneHead = null;
@@ -1314,6 +1318,7 @@ function openExportDialog() {
   $('export-book-label').textContent = b ? `The whole book (${b.name})` : 'The whole book';
   $('export-chapter-label').textContent = current ? `This chapter (${chapterTitle(current.path)})` : 'This chapter';
   ($('export-form').querySelector('input[value="chapter"]') as HTMLInputElement).disabled = !current;
+  (form.elements.namedItem('images') as HTMLInputElement).checked = false;
   $('export-status').textContent = '';
   $<HTMLDialogElement>('export-dialog').showModal();
 }
@@ -1345,14 +1350,20 @@ async function runExport(form: HTMLFormElement) {
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
-    const { exportBook, chapterFrom } = await import('./export');
+    const { exportBook, chapterFrom, gatherPictures } = await import('./export');
     const chapters = paths.map((p, i) => chapterFrom(texts[i], chapterTitle(p)));
+    let missed = 0;
+    if (data.get('images')) {
+      status.textContent = 'Gathering pictures…';
+      missed = await gatherPictures(chapters, texts, (key) => `${MEDIA}/${key}`);
+    }
     const one = scope === 'chapter' && chapters[0];
     const book = one
       ? { title: one.title, subtitle: bookTitle, author: info?.author || '', chapters, titlePage: false }
       : { title: bookTitle, subtitle, author: info?.author || '', chapters };
-    exportBook(book, format, fileName.replace(/[\/\\:*?"<>|]+/g, '-'));
+    await exportBook(book, format, fileName.replace(/[\/\\:*?"<>|]+/g, '-'));
     status.textContent = format === 'pdf' ? 'The print window is opening. Choose "Save as PDF" there.' : 'Done. Check your downloads.';
+    if (missed) status.textContent += ` ${missed === 1 ? 'One picture' : `${missed} pictures`} could not be loaded and ${missed === 1 ? 'was' : 'were'} left out.`;
   } catch (err) {
     status.textContent = err instanceof ApiError ? err.message : 'The export did not work. Try again.';
   } finally {
@@ -1878,7 +1889,7 @@ async function applyOrder(book: Book, message: string, change: OrderChange = {})
     const title = splitFile(content).data.title;
     if (typeof title === 'string' && f.path.includes('/chapters/')) index.chapterTitles[f.path] = title;
   }
-  if (current) $('doc-title').textContent = chapterTitle(current.path);
+  if (current) { $('doc-title').textContent = chapterTitle(current.path); if (!wholeBook) paintHead(); }
   const dirty = !!current && fullText() !== current.saved;
   setStatus(dirty ? 'Unsaved changes' : 'Saved', dirty ? 'dirty' : 'ok');
   renderNav();
@@ -2251,6 +2262,7 @@ async function saveNow(): Promise<void> {
   if (saving) await saving;
   clearTimeout(saveTimer);
   if (!dirtyFiles().length) return;
+  keepAnchors();
   if (current && dirtyFiles().includes(current)) syncCast();
   saving = (async () => {
     setStatus('Saving…', 'busy');
@@ -2323,7 +2335,7 @@ function headings(book: Book) {
     const path = `${book.folder}/${x.rel}`;
     if (!path.includes('/chapters/')) continue;
     const d = chapterData(path) || {};
-    map.set(path, { path, title: chapterTitle(path), section: waiting.join(' · '), sub: String(d.alt_title || '') });
+    map.set(path, { path, title: chapterTitle(path), section: waiting.join(' · '), sub: String(d.alt_title || ''), picture: headPictureOf(d) });
     waiting = [];
   }
   return map;
@@ -2443,10 +2455,49 @@ async function syncWhole(book: Book) {
 function imagesOf(f: Open): ParaImage[] {
   const raw = f.meta.get('images');
   return (Array.isArray(raw) ? raw : []).filter((x): x is { at: string; key: string } => !!x && typeof x === 'object' && 'key' in x)
-    .map((x) => ({ path: f.path, at: String(x.at || ''), key: String(x.key) }));
+    .map((x) => ({ path: f.path, at: String(x.at || ''), key: String(x.key), ...(Number((x as { n?: unknown }).n) > 0 ? { n: Number((x as { n?: unknown }).n) } : {}) }));
+}
+const imageRecord = ({ at, key, n }: ParaImage) => ({ at, key, ...(n ? { n } : {}) });
+/** Rewriting a paragraph's opening keeps its picture: the header follows the new words when the chapter saves. */
+function keepAnchors() {
+  const now = currentAnchors(view.state, current?.path || '');
+  if (!now.length) return;
+  for (const f of dirtyFiles()) {
+    const mine = now.filter((x) => x.path === f.path).map(imageRecord);
+    if (!mine.length || JSON.stringify(mine) === JSON.stringify(imagesOf(f).map(imageRecord))) continue;
+    f.meta.setValue('images', mine);
+    f.head = f.meta.toString();
+  }
+}
+
+// ---------- the chapter's name and picture above its text ----------
+function headPictureOf(d: Record<string, unknown> | undefined): HeadPicture | null {
+  const key = String(d?.header_image || '');
+  return key ? { key, width: Math.min(100, Math.max(20, Number(d?.header_width) || HEAD_WIDTH)) } : null;
+}
+function paintHead() {
+  if (wholeBook) view.dispatch({ effects: setHeadings.of(headings(wholeBook)) });
+  else view.dispatch({ effects: setHead.of(current ? { path: current.path, title: chapterTitle(current.path), picture: headPictureOf(chapterData(current.path)), canPicture: !isCardPath(current.path) } : null) });
+}
+/** Sets (key), removes (null) or resizes (key undefined) a chapter's picture. */
+function setHeadPicture(path: string, key: string | null | undefined, width?: number) {
+  const f = segs.get(path) || (current?.path === path ? current : null);
+  if (!f) return;
+  if (key === null) { f.meta.setValue('header_image', []); f.meta.setValue('header_width', []); }
+  else {
+    if (key) f.meta.set('header_image', key);
+    if (width) f.meta.setNumber('header_width', Math.min(100, Math.max(20, width)));
+  }
+  f.head = f.meta.toString();
+  markDirty();
+  paintHead();
+}
+function pickHeadPicture(path: string) {
+  pickPicture(path, `${chapterTitle(path)} top`, (key) => setHeadPicture(path, key));
 }
 function refreshParaImages() {
   view.dispatch({ effects: setParaImages.of(openFiles().flatMap(imagesOf)) });
+  paintHead();
   refreshCommentMarks();
 }
 
@@ -2482,17 +2533,23 @@ function openComment(id: string) {
   renderScraps();
 }
 /** Adds, replaces (img given) or removes (key null) a picture in its chapter's header. */
-function setParaImage(img: ParaImage, key: string | null, at?: string) {
+function setParaImage(img: ParaImage, key: string | null) {
   const f = segs.get(img.path) || (current?.path === img.path ? current : null);
   if (!f) return;
-  const list = imagesOf(f).filter((x) => x.key !== img.key).map((x) => ({ at: x.at, key: x.key }));
-  if (key) list.push({ at: at ?? img.at, key });
+  // The other pictures keep the paragraphs they are beside now, even if those were reworded since the last save.
+  const now = currentAnchors(view.state, current?.path || '').filter((x) => x.path === f.path);
+  const list = now.filter((x) => x.key !== img.key).map(imageRecord);
+  if (key) list.push(imageRecord({ ...(now.find((x) => x.key === img.key) || img), key }));
   f.meta.setValue('images', list);
   f.head = f.meta.toString();
   markDirty();
   refreshParaImages();
 }
-function pickParaImage(path: string, at: string, old?: ParaImage) {
+function pickParaImage(img: ParaImage) {
+  pickPicture(img.path, chapterTitle(img.path), (key) => setParaImage(img, key));
+}
+/** Asks for a picture file, uploads it, and hands back its key. */
+function pickPicture(path: string, name: string, use: (key: string) => void) {
   const input = el('input', { type: 'file', accept: 'image/*' });
   input.onchange = async () => {
     const file = input.files?.[0];
@@ -2500,8 +2557,7 @@ function pickParaImage(path: string, at: string, old?: ParaImage) {
     setStatus('Uploading the picture…', 'busy');
     try {
       const b = bookOf(path);
-      const key = await uploadImageAs(file, 'chapters', `${b?.abbr || 'book'}-${chapterTitle(path)}`, 1600);
-      setParaImage(old || { path, at, key: '' }, key, at);
+      use(await uploadImageAs(file, 'chapters', `${b?.abbr || 'book'}-${name}`, 1600));
     } catch (err) {
       setStatus('Not uploaded', 'warn');
       banner(err instanceof ApiError ? err.message : 'Could not upload the picture.');
@@ -2512,7 +2568,7 @@ function pickParaImage(path: string, at: string, old?: ParaImage) {
 // Hover to the left of a paragraph: a ghost "+ Add image" box appears in the margin.
 const paraGhost = el('button', { type: 'button', className: 'para-ghost', hidden: true }, '+ Add image');
 document.body.append(paraGhost);
-let ghostAt: { path: string; at: string } | null = null;
+let ghostAt: ParaImage | null = null;
 function layoutParaImages() {
   const ed = $('editor').getBoundingClientRect();
   const content = view.contentDOM.getBoundingClientRect();
@@ -2521,6 +2577,7 @@ function layoutParaImages() {
   document.body.style.setProperty('--para-img-w', `${Math.round(blank * 2 / 3)}px`);
   document.body.style.setProperty('--para-img-gap', `${Math.round(blank / 6)}px`);
   document.body.classList.toggle('para-narrow', blank < 120);
+  layoutPictures(view);
 }
 new ResizeObserver(() => layoutParaImages()).observe($('editor'));
 $('editor').addEventListener('mousemove', (e) => {
@@ -2531,12 +2588,11 @@ $('editor').addEventListener('mousemove', (e) => {
   if (pos == null) { paraGhost.hidden = true; return; }
   const line = view.state.doc.lineAt(pos);
   if (!line.text.trim() || line.text.charCodeAt(0) === 0xe000) { paraGhost.hidden = true; return; }
-  const path = wholeBook ? partAt(view.state, pos)?.path : current?.path;
   const top = view.coordsAtPos(line.from)?.top;
-  if (!path || top == null) { paraGhost.hidden = true; return; }
-  const at = anchorOf(line.text);
-  if (imagesOf(segs.get(path) || current!).some((x) => at.startsWith(x.at))) { paraGhost.hidden = true; return; }
-  ghostAt = { path, at };
+  const here = anchorHere(view.state, pos, current?.path || '');
+  // Not beside the chapter's name, nor where a picture already is.
+  if (!here || top == null || e.clientY < top - 6 || picturePositions(view.state).has(line.from)) { paraGhost.hidden = true; return; }
+  ghostAt = { ...here, key: '' };
   const w = Math.max(90, Math.min(220, parseFloat(getComputedStyle(document.body).getPropertyValue('--para-img-w')) || 160));
   paraGhost.style.width = `${w}px`;
   paraGhost.style.top = `${Math.max(content.top, top)}px`;
@@ -2545,7 +2601,7 @@ $('editor').addEventListener('mousemove', (e) => {
 });
 $('editor').addEventListener('mouseleave', (e) => { if (e.relatedTarget !== paraGhost) paraGhost.hidden = true; });
 paraGhost.addEventListener('mouseleave', () => { paraGhost.hidden = true; });
-paraGhost.onclick = () => { if (ghostAt) pickParaImage(ghostAt.path, ghostAt.at); paraGhost.hidden = true; };
+paraGhost.onclick = () => { if (ghostAt) pickParaImage(ghostAt); paraGhost.hidden = true; };
 view.scrollDOM.addEventListener('scroll', () => { paraGhost.hidden = true; });
 
 // ---------- images ----------

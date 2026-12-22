@@ -3,11 +3,12 @@
 // can't be edited or deleted, and tells the app where one chapter's text ends and the next begins.
 import { Annotation, EditorState, StateEffect, StateField, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
+import { headPicture, samePicture, type HeadPicture } from './chapter-head';
 
 export const SEP = '\uE000';
 
 /** A chapter heading; `section` is the section header (if any) that starts just before it. */
-export interface Heading { path: string; title: string; section: string; sub: string }
+export interface Heading { path: string; title: string; section: string; sub: string; picture?: HeadPicture | null }
 
 /** Joins chapter bodies into one document, each behind its marker line. */
 export function joinBook(chapters: { path: string; body: string }[]) {
@@ -61,8 +62,8 @@ const sepField = StateField.define<number[]>({
 
 class HeadingWidget extends WidgetType {
   constructor(readonly h: Heading, readonly first: boolean) { super(); }
-  eq(o: HeadingWidget) { return o.h.title === this.h.title && o.h.section === this.h.section && o.h.sub === this.h.sub && o.first === this.first; }
-  toDOM() {
+  eq(o: HeadingWidget) { return o.h.title === this.h.title && o.h.section === this.h.section && o.h.sub === this.h.sub && o.h.path === this.h.path && samePicture(o.h.picture, this.h.picture) && o.first === this.first; }
+  toDOM(view: EditorView) {
     const wrap = document.createElement('div');
     wrap.className = `ms-heading${this.first ? ' first' : ''}`;
     wrap.setAttribute('contenteditable', 'false');
@@ -82,6 +83,7 @@ class HeadingWidget extends WidgetType {
       sub.textContent = this.h.sub;
       wrap.append(sub);
     }
+    wrap.append(headPicture(view, this.h.path, this.h.picture));
     return wrap;
   }
   ignoreEvent() { return false; }

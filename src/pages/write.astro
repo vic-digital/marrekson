@@ -208,8 +208,9 @@ const demo = import.meta.env.PUBLIC_DEMO === '1';
           <label class="check"><input type="radio" name="format" value="pdf" /> <span><strong>PDF</strong> <small>Opens the print window. Choose "Save as PDF".</small></span></label>
           <label class="check"><input type="radio" name="format" value="md" /> <span><strong>Markdown</strong> <small>Plain text with formatting, one file.</small></span></label>
         </fieldset>
+        <label class="check export-images"><input type="checkbox" name="images" /> <span><strong>Export with images</strong> <small>Adds chapter images and pictures beside paragraphs, each centered above its paragraph. Markdown comes as a .zip with the pictures in a folder.</small></span></label>
         <label class="name-field">File name <input name="filename" autocomplete="off" /></label>
-        <p class="quiet">Only your chapter titles and text are exported. Codex colors, chapter details and notes stay out.</p>
+        <p class="quiet">Only your chapter titles and text are exported, and pictures if you ask for them. Codex colors, chapter details and notes stay out.</p>
         <p id="export-status" class="quiet" role="status"></p>
         <div class="actions">
           <button id="export-cancel" type="button">Close</button>
