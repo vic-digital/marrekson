@@ -200,10 +200,17 @@ function paintTitleInfo() {
 const prettify = (s: string) =>
   s.replace(/\.md$/, '').replace(/^\d+-/, '').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
+/** A card with no title of its own goes by its place in the book: "MK 2A". */
+function defaultCardTitle(path: string) {
+  const book = bookOf(path);
+  const label = book && labels(book, chapterData).get(path);
+  return label ? `${book.abbr} ${label}`.trim() : 'Untitled card';
+}
+
 function chapterTitle(path: string) {
   if (current?.path === path && current.meta.text('title')) return current.meta.text('title');
   const t = bookOf(path)?.info.get(path)?.data.title;
-  if (path.includes('/cards/')) return (typeof t === 'string' && t.trim()) || 'Untitled card';
+  if (path.includes('/cards/')) return (typeof t === 'string' && t.trim()) || defaultCardTitle(path);
   return (typeof t === 'string' && t) || index.chapterTitles[path] || prettify(path.split('/').at(-1)!);
 }
 
@@ -1032,22 +1039,31 @@ function placeIndex(book: Book, place: string, skip: string) {
   const n = parseInt(place, 10);
   if (!Number.isFinite(n)) return paths.length;
   const nums = numbering(book, chapterData);
-  let at = paths.findIndex((p) => !isCardPath(p) && nums.get(p)?.chapter === n);
+  const lastChapter = paths.reduce((x, p, i) => (isCardPath(p) ? x : i), -1);
+  // Past an item and the lettered cards that belong to it.
+  const afterLetters = (i: number) => {
+    i++;
+    while (i < paths.length && isCardPath(paths[i]) && (i < lastChapter || chapterData(paths[i])?.follows === true)) i++;
+    return i;
+  };
+  const at = paths.findIndex((p) => !isCardPath(p) && nums.get(p)?.chapter === n);
   if (at < 0) {
     // Past the last chapter, cards are numbered by position: a card typed as an existing number goes right after it.
     const lab = labels(book, chapterData);
     const same = paths.findIndex((p) => isCardPath(p) && lab.get(p) === String(n));
-    return same < 0 ? paths.length : same + 1;
+    return same < 0 ? paths.length : afterLetters(same);
   }
-  at++;
-  while (at < paths.length && isCardPath(paths[at])) at++;
-  return at;
+  return afterLetters(at);
 }
 
 async function moveCard(path: string, from: Book, toFolder: string, place: string) {
   const to = bookDocs.get(toFolder) || from;
   const index = placeIndex(to, place, path);
-  if (to !== from) { await transfer([path], from, to, index); return; }
+  // Given the number of something already there, it takes that number's next letter; otherwise it is next in line.
+  const rest0 = to.paths.filter((p) => p !== path);
+  const n = parseInt(place, 10);
+  const follows = Number.isFinite(n) && index > 0 && (index < rest0.length || parseInt((labels(to, chapterData).get(rest0[index - 1]) || '').replace(/^\D+/, ''), 10) === n);
+  if (to !== from) { await transfer([path], from, to, index, { follows }); return; }
   await runBookTask(async () => {
     const rel = from.rel(path);
     const s0 = from.story.slice();
@@ -1059,7 +1075,8 @@ async function moveCard(path: string, from: Book, toFolder: string, place: strin
     const at = nextPath ? rest.indexOf(from.rel(nextPath)) : rest.length;
     rest.splice(at < 0 ? rest.length : at, 0, rel);
     from.story = rest;
-    try { await applyOrder(from, `Move ${chapterTitle(path)}`); }
+    const fields = new Map((chapterData(path)?.follows === true) === follows ? [] : [[path, { follows }]]);
+    try { await applyOrder(from, `Move ${chapterTitle(path)}`, { fields }); }
     catch (err) { from.story = s0; from.sections.forEach((x, k) => { x.before = sec0[k]; }); throw err; }
   });
 }
@@ -1097,7 +1114,7 @@ function renderChapterPane() {
   const isCard = isCardPath(path);
   if (book) {
     const after = el('button', { type: 'button', className: 'button add-after-wide' }, '+ Add card after this one');
-    after.onclick = () => void addCard(book, book.paths.indexOf(path) + 1);
+    after.onclick = () => void addCard(book, book.paths.indexOf(path) + 1, { follows: true });
     form.append(after);
     // The switch that makes a card count as a chapter (or takes a chapter out of the count).
     const sw = el('input', { type: 'checkbox', checked: !isCard });
@@ -1134,7 +1151,7 @@ function renderChapterPane() {
     form.append(el('div', { className: 'row pane-where' }, el('label', {}, W().book, pick), el('label', {}, 'Number', place)), hint);
   }
   if (isCard) {
-    text('title', 'Card title', 'A short name for this card');
+    text('title', 'Card title', defaultCardTitle(path));
     const kind = el('select', {});
     kind.append(el('option', { value: 'plan' }, 'Plan: a possible scene or idea'), el('option', { value: 'lore' }, 'Lore: happens off the page'));
     kind.value = cardKind(m.data());
@@ -1562,7 +1579,7 @@ function renderNav() {
       if (current?.path === path) btn.setAttribute('aria-current', 'true');
       btn.onclick = () => { setMode('write'); void openFile(path); document.body.classList.remove('nav-open'); };
       const after = el('button', { type: 'button', className: 'add-after', title: 'Add a card after this one' }, '+');
-      after.onclick = () => void addCard(b.doc, b.doc.paths.indexOf(path) + 1);
+      after.onclick = () => void addCard(b.doc, b.doc.paths.indexOf(path) + 1, { follows: true });
       const sec = el('button', { type: 'button', className: 'add-after add-section', title: 'Add a section header after this' }, '§');
       sec.onclick = () => addSectionAfter(b.doc, path);
       ol.append(el('li', {}, btn, sec, after));
@@ -1784,7 +1801,7 @@ let bookBusy: Promise<unknown> = Promise.resolve();
 export interface OrderChange {
   extra?: { path: string; content: string }[];
   deletes?: string[];
-  fields?: Map<string, Record<string, string | string[]>>;
+  fields?: Map<string, Record<string, string | string[] | boolean>>;
 }
 
 // Saves a change to a book (order, set-aside shelf, card or chapter fields) plus every chapter
@@ -1885,7 +1902,7 @@ function runBookTask(task: () => Promise<void>) {
 
 // Moves cards and chapters from one book to another (dragged across books on the board).
 // The files are copied into the new book first, then removed from the old one, so nothing is lost if a step fails.
-function transfer(paths: string[], from: Book, to: Book, index: number, opts: { section?: Section; pov?: string } = {}) {
+function transfer(paths: string[], from: Book, to: Book, index: number, opts: { section?: Section; pov?: string; follows?: boolean } = {}) {
   return runBookTask(async () => {
     await saveNow();
     const need = paths.filter((p) => !from.info.has(p));
@@ -1902,6 +1919,7 @@ function transfer(paths: string[], from: Book, to: Book, index: number, opts: { 
       const { head, body } = splitFile(info.text);
       const h = new Header(head);
       if (opts.pov !== undefined && opts.pov !== h.text('pov')) h.set('pov', opts.pov);
+      if (opts.follows !== undefined && opts.follows !== (h.get('follows') === true)) h.set('follows', opts.follows);
       extra.push({ path, content: h.toString() + body });
       moved.set(p, path);
     }
@@ -2048,18 +2066,21 @@ const isCardPath = (p: string) => p.includes('/cards/');
 function itemLabel(book: Book, path: string, lab = labels(book, chapterData)) {
   if (!isCardPath(path)) return shortTitle(chapterTitle(path));
   const d = chapterData(path);
-  return `${lab.get(path) || ''} ${String(d?.title || '').trim() || 'Untitled card'}`.trim();
+  const label = lab.get(path) || '';
+  const title = String(d?.title || '').trim();
+  return title ? `${label} ${title}`.trim() : `${book.abbr} ${label}`.trim() || 'Untitled card';
 }
 
 // Adds a plan card at a spot in the story (after a chapter, at the start of a section, or at the end) and opens it.
-function addCard(book: Book, index: number, opts: { section?: Section; open?: boolean; kind?: 'plan' | 'lore' } = {}) {
+// `follows`: added with "after this one", so it takes the next letter (2A, 2B) even past the last chapter.
+function addCard(book: Book, index: number, opts: { section?: Section; open?: boolean; kind?: 'plan' | 'lore'; follows?: boolean } = {}) {
   return runBookTask(async () => {
     await saveNow();
     const at = Math.max(0, Math.min(index, book.story.length));
     const prevPath = book.paths[at - 1];
     const prev = prevPath ? chapterData(prevPath) : undefined;
     const path = uniquePath(book, 'cards', `card-${Date.now().toString(36).slice(-5)}`);
-    const content = makeFile({ type: 'card', kind: opts.kind || 'plan', title: '', alt_title: '', pov: '', dates: String(prev?.dates || ''), status: 'idea', summary: '', created: today(), updated: today() }, '');
+    const content = makeFile({ type: 'card', kind: opts.kind || 'plan', title: '', alt_title: '', pov: '', dates: String(prev?.dates || ''), status: 'idea', summary: '', created: today(), updated: today(), ...(opts.follows ? { follows: true } : {}) }, '');
     const sec = opts.section;
     const headerAt = sec ? (sec.before === null ? book.story.length : book.story.indexOf(sec.before)) : -1;
     book.story.splice(at, 0, book.rel(path));
@@ -2093,7 +2114,7 @@ function convertItem(path: string, toChapter: boolean) {
     if (text == null) throw new Error('Could not read it.');
     const { body, data } = splitFile(text);
     const keep: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(data)) if (!['type', 'kind', 'chapter', 'title', 'auto_title', 'status'].includes(k)) keep[k] = v;
+    for (const [k, v] of Object.entries(data)) if (!['type', 'kind', 'chapter', 'title', 'auto_title', 'status', 'follows'].includes(k)) keep[k] = v;
     let fields: Record<string, unknown>;
     if (toChapter) {
       fields = { chapter: 0, title: W().chapter, ...keep, status: 'draft' };
@@ -2191,6 +2212,9 @@ function load(path: string, text: string, sha: string, saved: string) {
   bumpGen(), view.setState(newState(body, extensions));
   view.contentDOM.setAttribute('contenteditable', 'true');
   current = { path, sha, head, meta: new Header(head), saved, startWords: countWords(splitFile(saved).body) };
+  // Keep its details with the book too, so the numbering still counts it once another chapter opens.
+  const home = bookOf(path);
+  if (home && !home.info.has(path)) home.info.set(path, { path, sha, text: saved, data: splitFile(saved).data });
   $('doc-title').textContent = chapterTitle(path);
   document.title = `${chapterTitle(path)} · Marrekson`;
   paintTitleInfo();
@@ -2695,7 +2719,7 @@ async function runPanelSearch() {
       const d = chapterData(p);
       const card = isCardPath(p);
       const body = card ? (current?.path === p ? bodyText() : splitFile(b.info.get(p)?.text || '').body) : '';
-      return { path: p, title: `${b.abbr} · ${itemLabel(b, p)} · ${chapterTitle(p)}`, text: [fieldText(d, card ? ['title', 'alt_title', 'summary', 'notes'] : ['alt_title', 'summary', 'notes']), body].filter(Boolean).join('\n') };
+      return { path: p, title: card && !String(d?.title || '').trim() ? chapterTitle(p) : `${b.abbr} · ${itemLabel(b, p)} · ${chapterTitle(p)}`, text: [fieldText(d, card ? ['title', 'alt_title', 'summary', 'notes'] : ['alt_title', 'summary', 'notes']), body].filter(Boolean).join('\n') };
     }));
   } else if (search.scope === 'codex') {
     sources = entries.map((e) => ({

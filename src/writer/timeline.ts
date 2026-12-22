@@ -124,7 +124,7 @@ export function createTimeline(root: HTMLElement, ctx: TimelineContext) {
       for (const n of [...list(d?.characters), ...list(d?.places), ...list(d?.subplots), ...list(d?.context)]) cols.add(keyFor(n));
       const text = isCard ? [d?.title, d?.summary, ctx.body(path)].filter(Boolean).join('\n') : ctx.body(path);
       for (const id of castOf(matcher, path, text)) cols.add(id);
-      const title = isCard ? String(d?.title || 'Untitled card') : String(d?.alt_title || '') || ctx.title(path).replace(/^Chapter \d+:\s*/, '');
+      const title = isCard ? ctx.title(path) : String(d?.alt_title || '') || ctx.title(path).replace(/^Chapter \d+:\s*/, '');
       const num = Number(d?.chapter);
       items.push({
         kind: isCard ? 'card' : 'chapter', ref: path, title, when, cols, pov: d?.pov ? keyFor(String(d.pov)) : undefined,
@@ -235,7 +235,7 @@ export function createTimeline(root: HTMLElement, ctx: TimelineContext) {
     const ul = el('ul', {});
     undated.forEach(({ path, book: b }) => {
       const d = ctx.data(path) || {};
-      const label = `${multi && b.abbr ? `${b.abbr} · ` : ''}${path.includes('/cards/') ? `Card: ${String(d.title || 'Untitled')}` : ctx.title(path)}`;
+      const label = `${multi && b.abbr ? `${b.abbr} · ` : ''}${path.includes('/cards/') ? `Card: ${d.title || !multi ? ctx.title(path) : ctx.title(path).replace(`${b.abbr} `, '')}` : ctx.title(path)}`;
       const input = el('input', { placeholder: 'date…', value: String(d.dates || '') });
       const hint = el('small', { className: 'quiet' }, d.dates ? 'Can’t read this date yet' : '');
       input.addEventListener('input', () => {

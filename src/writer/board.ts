@@ -40,7 +40,7 @@ export interface BoardContext {
   /** Brings a scrap into a book as a card (or back as what it was). */
   restoreScrap: (to: Book, scrap: Scrap, index: number, section?: Section) => Promise<void>;
   /** Adds a plan card at a story position (optionally at the start of a section) and opens it in the side panel. */
-  addCard: (book: Book, index: number, opts?: { section?: Section }) => Promise<void>;
+  addCard: (book: Book, index: number, opts?: { section?: Section; follows?: boolean }) => Promise<void>;
   /** Makes a card count as a chapter, or turns a chapter back into a plan card. */
   convert: (path: string, toChapter: boolean) => Promise<void>;
   /** Plans or Lore were shown or hidden, so the chapter list redraws too. */
@@ -90,7 +90,7 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
   };
   const cardTitle = (p: string) => {
     const d = ctx.data(p) || {};
-    if (isCard(p)) return `${lab.get(p) || ''} ${String(d.title || '').trim() || 'Untitled card'}`.trim();
+    if (isCard(p)) return `${lab.get(p) || ''} ${String(d.title || '').trim()}`.trim() || 'Untitled card'; // the book tag beside it completes "MK 2A"
     return shortTitle(ctx.title(p));
   };
   const subtitle = (p: string) => String((ctx.data(p) || {}).alt_title || '');
@@ -133,10 +133,10 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
     });
   }
 
-  function newCard(b: Book, index: number, section?: Section) {
-    return ctx.addCard(b, index, { section }).then(() => render());
+  function newCard(b: Book, index: number, section?: Section, follows = false) {
+    return ctx.addCard(b, index, { section, follows }).then(() => render());
   }
-  const after = (p: string) => { const b = bookOfPath(p); if (b) void newCard(b, b.paths.indexOf(p) + 1); };
+  const after = (p: string) => { const b = bookOfPath(p); if (b) void newCard(b, b.paths.indexOf(p) + 1, undefined, true); };
 
   function deleteCard(path: string) {
     const b = bookOfPath(path);

@@ -193,6 +193,8 @@ const letters = (i: number): string => (i < 26 ? String.fromCharCode(65 + i) : l
  * Labels for everything in a book's story, worked out from position so they follow renumbering:
  * chapters are "CH 12" (or "Prologue"); cards between chapters take the chapter before them plus a letter
  * ("12A", "12B"); cards after the last chapter (or in a book with no chapters) take the next numbers ("33", "34").
+ * A card there with `follows: true` (added with "after this one") takes the letter of the item it follows instead:
+ * "32A", "32B" after chapter 32, "33A" after card 33.
  */
 export function labels(book: Book, data: (path: string) => Record<string, unknown> | undefined) {
   const nums = numbering(book, data);
@@ -204,6 +206,7 @@ export function labels(book: Book, data: (path: string) => Record<string, unknow
   let max = 0;
   let letter = 0;
   let tail = 0;
+  let base = 0; // the number the next letter goes on, past the last chapter
   paths.forEach((p, i) => {
     if (!isCardPath(p)) {
       const n = nums.get(p);
@@ -211,10 +214,15 @@ export function labels(book: Book, data: (path: string) => Record<string, unknow
       last = n?.chapter ?? last;
       max = Math.max(max, last);
       letter = 0;
+      base = last;
       out.set(p, d && isPrologue(d) ? 'Prologue' : `${W().ch} ${last}`);
-    } else if (i > lastChapterAt) {
+    } else if (i > lastChapterAt && !(i > 0 && data(p)?.follows === true)) {
       tail += 1;
-      out.set(p, String(max + tail));
+      base = max + tail;
+      letter = 0;
+      out.set(p, String(base));
+    } else if (i > lastChapterAt) {
+      out.set(p, `${base}${letters(letter++)}`);
     } else {
       out.set(p, `${last}${letters(letter++)}`);
     }

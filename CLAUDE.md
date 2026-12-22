@@ -16,3 +16,4 @@ This is a Marrekson repository: a novelist's manuscript and codex, plus the writ
 - Type-check the writing app with:
   `npx tsc --noEmit --strict --target es2022 --module esnext --moduleResolution bundler --lib es2023,dom,dom.iterable --skipLibCheck --types vite/client src/writer/main.ts`
 - Test locally with `npm run build` and `node dev/server.mjs <folder> 4322`, which serves `dist/` and saves into the folder.
+- Card labels come from position (`labels()` in `src/writer/book.ts`): "12A" after chapter 12, and "33", "34" past the last chapter. `follows: true` on a card (set by "add after this one") gives it a letter there too (32A, 32B). A card with no title shows its label ("MK 2A") everywhere; that default is never written to the file.
