@@ -7,8 +7,8 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function searchPattern(query: string, matchCase: boolean, wholeWord: boolean) {
   const q = query.trim();
   if (!q) return null;
-  // Straight and curly quotes match each other; any run of spaces matches any whitespace.
-  const body = escape(q).replace(/['’‘]/g, "['’‘]").replace(/["“”]/g, '["“”]').replace(/\s+/g, '\\s+');
+  // Straight and curly quotes match each other; any run of spaces matches any other, but never a paragraph break.
+  const body = escape(q).replace(/['’‘]/g, "['’‘]").replace(/["“”]/g, '["“”]').replace(/\s+/g, '(?:[^\\S\\n]|\\n(?!\\n))+');
   return new RegExp(wholeWord ? `(?<![\\p{L}\\p{N}_])${body}(?![\\p{L}\\p{N}_])` : body, `gu${matchCase ? '' : 'i'}`);
 }
 
@@ -38,4 +38,50 @@ export function runSearch(sources: SearchSource[], re: RegExp, limit = 1000) {
     }
   }
   return { hits, total };
+}
+
+/** One change to a chapter's text: `from` to `to` becomes `insert`. */
+export interface TextEdit { from: number; to: number; insert: string }
+
+const upper = (s: string) => s === s.toUpperCase() && s !== s.toLowerCase();
+
+/**
+ * The replacement as it should read in place of `match`. Unless capitals are being matched exactly, it follows
+ * the capitals it replaces ("The king" → "The queen", "KING" → "QUEEN"). A match written just like the search
+ * is replaced by exactly what was typed. Straight quotes turn curly where the text uses curly ones.
+ */
+export function fitReplacement(match: string, query: string, replacement: string, matchCase: boolean, curly: boolean) {
+  let r = replacement;
+  if (!matchCase && r && match !== query.trim()) {
+    const letters = match.replace(/[^\p{L}]/gu, '');
+    const q = query.trim();
+    if (letters.length > 1 && upper(letters) && !upper(q)) r = r.toUpperCase();
+    else if (upper([...match][0]) && !upper([...q][0])) { const [first, ...rest] = [...r]; r = first.toUpperCase() + rest.join(''); }
+  }
+  return curly ? r.replace(/(^|[\s([—–-])"/g, '$1“').replace(/"/g, '”').replace(/'/g, '’') : r;
+}
+
+/** Every change a Replace all makes to one text. */
+export function replaceEdits(text: string, re: RegExp, query: string, replacement: string, matchCase: boolean): TextEdit[] {
+  const curly = /[’“”]/.test(text);
+  return [...text.matchAll(re)]
+    .map((m) => ({ from: m.index!, to: m.index! + m[0].length, insert: fitReplacement(m[0], query, replacement, matchCase, curly) }))
+    .filter((e) => text.slice(e.from, e.to) !== e.insert);
+}
+
+export function applyEdits(text: string, edits: TextEdit[]) {
+  let out = '';
+  let at = 0;
+  for (const e of edits) { out += text.slice(at, e.from) + e.insert; at = e.to; }
+  return out + text.slice(at);
+}
+
+/** The changes that take the edited text back to what it was. */
+export function reverseEdits(text: string, edits: TextEdit[]): TextEdit[] {
+  let shift = 0;
+  return edits.map((e) => {
+    const from = e.from + shift;
+    shift += e.insert.length - (e.to - e.from);
+    return { from, to: from + e.insert.length, insert: text.slice(e.from, e.to) };
+  });
 }

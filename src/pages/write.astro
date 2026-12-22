@@ -127,12 +127,26 @@ const demo = import.meta.env.PUBLIC_DEMO === '1';
         <form id="search-form" class="panel-head search-form" role="search">
           <input id="search" type="search" placeholder="Search" aria-label="Search" autocomplete="off" title="Search (Ctrl+F)" />
           <select id="search-scope" aria-label="Where to search" title="Where to search">
+            <option value="chapter">This chapter</option>
             <option value="book">This book</option>
             <option value="all">All books</option>
             <option value="plan">Planning</option>
             <option value="codex">Codex</option>
             <option value="scraps">Scraps</option>
           </select>
+          <div id="find-row">
+            <input id="replace" type="text" placeholder="Replace with" aria-label="Replace with" autocomplete="off" title="Replace with (Ctrl+H). Follows the capitals it replaces unless Match case is on" />
+            <button id="replace-one" type="button" title="Replace this match and go to the next (Enter)">Replace</button>
+            <button id="replace-all" type="button" title="Replace every match in the place chosen above">All</button>
+            <span id="find-count" aria-live="polite"></span>
+            <button id="find-prev" type="button" aria-label="Previous match" title="Previous match (Shift+Enter or Shift+F3)">↑</button>
+            <button id="find-next" type="button" aria-label="Next match" title="Next match (Enter or F3)">↓</button>
+          </div>
+          <div class="search-opts">
+            <label class="check"><input id="find-case" type="checkbox" />Match case</label>
+            <label class="check"><input id="find-whole" type="checkbox" />Whole words</label>
+          </div>
+          <p id="replace-note" aria-live="polite" hidden></p>
         </form>
         <div id="search-body"></div>
       </div>

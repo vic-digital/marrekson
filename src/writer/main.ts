@@ -15,7 +15,9 @@ import { scopeBooks, scopeControl, onScope, follow } from './scope';
 import { parseWhen, softDate, formatKey } from './dates';
 import { attachDatePicker } from './datepicker';
 import { toggleMark, HIGHLIGHTS, type Mark } from './format';
-import { searchPattern, runSearch } from './search';
+import { searchPattern, runSearch, replaceEdits, applyEdits, reverseEdits, fitReplacement, type TextEdit } from './search';
+import { anchorAt, findAnchors } from './para-anchor';
+import { findMarks, setFind } from './find-marks';
 import { paraImagesExtension, setParaImages, layoutPictures, picturePositions, anchorHere, currentAnchors, type ParaImage } from './para-images';
 import { chapterHeadExtension, setHead, setHeadHooks, HEAD_WIDTH, type HeadPicture } from './chapter-head';
 import { setBox } from './setbox';
@@ -72,13 +74,14 @@ let castTimer = 0;
 
 // ---------- editor ----------
 const extensions = editorExtensions({
-  onChange: () => { markDirty(); updateWords(); scheduleCast(); },
+  onChange: () => { markDirty(); updateWords(); scheduleCast(); refreshSearch(); },
   onOpenEntry: (id) => showEntry(id),
   onSave: () => { void (paneDirty() ? commitPane() : saveNow()); },
   onAddEntry: () => openEntryDialog(),
-  onSelection: () => { followCursor(); placeFmtBar(); },
+  onSelection: () => { followCursor(); placeFmtBar(); if (searchShown()) queueMicrotask(paintFindBar); },
   imageUrl: (image) => `${MEDIA}/${image}`,
 });
+extensions.push(findMarks);
 let stateGen = 0;
 const bumpGen = () => { stateGen += 1; };
 // Lets a task follow a spot in the text while the writer keeps typing.
@@ -334,6 +337,8 @@ function setTab(tab: Tab) {
   for (const t of TABS) $(`tab-${t}`).setAttribute('aria-selected', String(tab === t));
   if (tab === 'chapter') renderChapterPane();
   if (tab === 'scraps') renderScraps();
+  if (tab === 'search') refreshSearch();
+  paintFind();
 }
 
 function togglePanel(tab?: Tab) {
@@ -348,6 +353,7 @@ function setPanel(open: boolean) {
   document.body.classList.toggle('panel-open', open);
   localStorage.setItem('panel-open', open ? '1' : '0');
   $('toggle-panel').setAttribute('aria-pressed', String(open));
+  paintFind();
 }
 
 const colorStyle = (e: Entry) => (e.color ? `--c: ${e.color}` : '');
@@ -926,18 +932,20 @@ function castOf(text: string) {
 }
 
 // Keeps the chapter's header lists of characters and places in step with the text, for Obsidian and planning.
-function syncCast() {
-  if (!current) return;
-  const cast = castOf(bodyText());
+function syncCast(f: Open) {
+  if (castInto(f.meta, textOf(f.path))) f.head = f.meta.toString();
+}
+function castInto(meta: Header, text: string) {
+  const cast = castOf(text);
   const links = (folder: string) => cast.filter((c) => c.entry.folder === folder)
     .sort((a, b) => a.entry.name.localeCompare(b.entry.name)).map((c) => wikiLink(c.entry.path, c.entry.name));
   let changed = false;
   for (const [key, folder] of [['characters', 'characters'], ['places', 'places']]) {
     const want = links(folder);
-    if (!want.length && !current.meta.list(key).length) continue;
-    changed = current.meta.set(key, want) || changed;
+    if (!want.length && !meta.list(key).length) continue;
+    changed = meta.set(key, want) || changed;
   }
-  if (changed) current.head = current.meta.toString();
+  return changed;
 }
 
 // ---------- the Card panel keeps its changes until Save (or Cancel) ----------
@@ -2245,6 +2253,8 @@ function load(path: string, text: string, sha: string, saved: string) {
   renderNav();
   void store.setLast(path);
   if (panelTab === 'chapter') renderChapterPane();
+  paintFind();
+  if (search.scope === 'chapter') refreshSearch();
   player.chapterChanged();
   view.focus();
 }
@@ -2270,7 +2280,7 @@ async function saveNow(): Promise<void> {
   clearTimeout(saveTimer);
   if (!dirtyFiles().length) return;
   keepAnchors();
-  if (current && dirtyFiles().includes(current)) syncCast();
+  for (const f of dirtyFiles()) syncCast(f);
   saving = (async () => {
     setStatus('Saving…', 'busy');
     for (const file of dirtyFiles()) {
@@ -2370,6 +2380,7 @@ async function buildWhole(book: Book, focus: string | undefined, offset = 0, fre
   bumpGen(), view.setState(newState(joinBook(bodies), extensions));
   view.contentDOM.setAttribute('contenteditable', 'true');
   view.dispatch({ effects: setHeadings.of(headings(book)) });
+  paintFind();
   current = segs.get(focus || '') || segs.get(chapters[0]) || null;
   if (current) {
     const r = rangeOf(current.path);
@@ -2391,6 +2402,8 @@ function afterChapterSwitch(following = false) {
   renderNav();
   void store.setLast(current.path);
   if (panelTab === 'chapter') renderChapterPane();
+  paintFind();
+  if (search.scope === 'chapter') refreshSearch();
   player.chapterChanged();
 }
 
@@ -2508,6 +2521,24 @@ function refreshParaImages() {
   refreshCommentMarks();
 }
 
+/** Where a comment's passage is. If its words changed (a replaced name, say), it is found by the words around it. */
+function commentSpan(body: string, n: Note) {
+  let best = -1;
+  for (let i = body.indexOf(n.quote); i >= 0; i = body.indexOf(n.quote, i + 1)) {
+    if (best < 0 || Math.abs(i - n.offset) < Math.abs(best - n.offset)) best = i;
+  }
+  if (best >= 0) return { from: best, to: best + n.quote.length };
+  const lead = n.before.trim().slice(-30);
+  const tail = n.after.trim().slice(0, 30);
+  if (lead.length < 12 || tail.length < 12) return null;
+  const a = body.indexOf(lead);
+  const b = a < 0 ? -1 : body.indexOf(tail, a + lead.length);
+  if (b < 0 || b - a - lead.length > n.quote.length * 2 + 40) return null;
+  const inside = body.slice(a + lead.length, b);
+  const from = a + lead.length + (inside.length - inside.trimStart().length);
+  return inside.trim() ? { from, to: from + inside.trim().length } : null;
+}
+
 /** Marks every commented passage in what is open: the copy of the quote nearest where it was made. */
 function refreshCommentMarks() {
   const marks: CommentMark[] = [];
@@ -2517,12 +2548,9 @@ function refreshCommentMarks() {
     const body = textOf(f.path);
     const r = rangeOf(f.path);
     for (const n of mine) {
-      let best = -1;
-      for (let i = body.indexOf(n.quote); i >= 0; i = body.indexOf(n.quote, i + 1)) {
-        if (best < 0 || Math.abs(i - n.offset) < Math.abs(best - n.offset)) best = i;
-      }
-      if (best < 0) continue;
-      marks.push({ from: r.from + best, to: r.from + best + n.quote.length, id: n.path, tip: n.text.slice(0, 120) });
+      const at = commentSpan(body, n);
+      if (!at) continue;
+      marks.push({ from: r.from + at.from, to: r.from + at.to, id: n.path, tip: n.text.slice(0, 120) });
     }
   }
   view.dispatch({ effects: setCommentMarks.of(marks) });
@@ -2727,8 +2755,8 @@ function placeFmtBar() {
 }
 
 // ---------- search ----------
-type SearchScope = 'book' | 'all' | 'plan' | 'codex' | 'scraps';
-const SCOPES: SearchScope[] = ['book', 'all', 'plan', 'codex', 'scraps'];
+type SearchScope = 'chapter' | 'book' | 'all' | 'plan' | 'codex' | 'scraps';
+const SCOPES: SearchScope[] = ['chapter', 'book', 'all', 'plan', 'codex', 'scraps'];
 const search = {
   query: '',
   scope: (SCOPES as string[]).includes(localStorage.getItem('search-scope') || '') ? localStorage.getItem('search-scope') as SearchScope : 'book' as SearchScope,
@@ -2737,14 +2765,24 @@ const search = {
 };
 let searchTimer = 0;
 let searchRun = 0;
+let searchHits: ReturnType<typeof runSearch>['hits'] = [];
+/** The text changed or another chapter opened: search again shortly, if the results are showing. */
+function refreshSearch() {
+  if (!searchShown() || !search.query.trim() || replacing) return;
+  clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(() => { search.query = ($('search') as HTMLInputElement).value; void runPanelSearch(); }, 500);
+}
 
 /** Ctrl+F: the side panel's Search tab, with the box ready to type in. */
-function openSearch() {
+function openSearch(box = $('search') as HTMLInputElement) {
   setTab('search');
   setPanel(true);
-  const box = $('search') as HTMLInputElement;
+  const find = $('search') as HTMLInputElement;
+  if (box !== find && !canReplace()) setSearchScope('book');
   const sel = view.hasFocus ? view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to) : '';
-  if (sel && sel.length < 80 && !sel.includes('\n')) { box.value = sel; search.query = sel; void runPanelSearch(); }
+  if (sel && sel.length < 80 && !sel.includes('\n')) { find.value = sel; search.query = sel; void runPanelSearch(); }
+  else if (find.value.trim()) refreshSearch();
+  if (box !== find && !find.value.trim()) box = find;
   box.focus();
   box.select();
 }
@@ -2756,24 +2794,15 @@ async function runPanelSearch() {
   const box = $('search-body');
   const q = search.query.trim();
   const run = ++searchRun;
-  if (!q) { box.replaceChildren(el('p', { className: 'quiet' }, 'Type to search. Choose where with the box on the right: this book, all books, planning, the codex or the scraps.')); return; }
+  paintFind();
+  if (!q) { searchHits = []; paintFindBar(); box.replaceChildren(el('p', { className: 'quiet' }, 'Type to search. Choose where with the box on the right.')); return; }
   const re = searchPattern(q, search.matchCase, search.whole);
   if (!re) return;
-  box.replaceChildren(el('p', { className: 'quiet' }, 'Searching…'));
+  if (!box.querySelector('.search-hit')) box.replaceChildren(el('p', { className: 'quiet' }, 'Searching…'));
   let sources: { path: string; title: string; text: string }[] = [];
   const allBooks = [...bookDocs.values()];
-  if (search.scope === 'book' || search.scope === 'all') {
-    const here = current ? bookOf(current.path) : allBooks.find((b) => b.story.length);
-    const list = search.scope === 'all' ? allBooks : here ? [here] : [];
-    for (const b of list) {
-      const missing = b.paths.filter((p) => p.includes('/chapters/') && p !== current?.path && !b.info.has(p));
-      if (missing.length) await b.loadInfo(missing);
-    }
-    sources = list.flatMap((b) => b.paths.filter((p) => p.includes('/chapters/')).map((p) => ({
-      path: p,
-      title: chapterTitle(p),
-      text: segs.has(p) || current?.path === p ? textOf(p) : splitFile(b.info.get(p)?.text || '').body,
-    })));
+  if (canReplace()) {
+    sources = await manuscriptSources();
   } else if (search.scope === 'plan') {
     for (const b of allBooks) {
       const missing = b.paths.filter((p) => p !== current?.path && !b.info.has(p));
@@ -2800,24 +2829,40 @@ async function runPanelSearch() {
     ];
   }
   if (run !== searchRun) return;
-  const { hits, total } = runSearch(sources, re);
-  renderSearch(q, hits, total);
+  const { hits, total } = runSearch(sources, re, 100000);
+  searchHits = hits;
+  renderSearch(q, hits.slice(0, 1000), total);
+  paintReplaceNote();
+  paintFindBar();
+}
+
+/** The chapters' text as it is now: from the editor for what is open, from the saved files for the rest. */
+async function sourcesOf(books: Book[], paths?: string[]) {
+  const chapters = (b: Book) => b.paths.filter((p) => (paths ? paths.includes(p) : p.includes('/chapters/')));
+  const open = (p: string) => segs.has(p) || current?.path === p;
+  for (const b of books) {
+    const missing = chapters(b).filter((p) => !open(p) && !b.info.has(p));
+    if (missing.length) await b.loadInfo(missing);
+  }
+  return books.flatMap((b) => chapters(b).filter((p) => open(p) || b.info.has(p)).map((p) => ({ path: p, title: chapterTitle(p), text: open(p) ? textOf(p) : splitFile(b.info.get(p)!.text).body })));
+}
+/** What This chapter, This book or All books covers. */
+async function manuscriptSources() {
+  if (search.scope === 'chapter') return current ? [{ path: current.path, title: chapterTitle(current.path), text: textOf(current.path) }] : [];
+  const all = [...bookDocs.values()];
+  const here = current ? bookOf(current.path) : all.find((b) => b.story.length);
+  return sourcesOf(search.scope === 'all' ? all : here ? [here] : []);
 }
 
 function renderSearch(q: string, hits: ReturnType<typeof runSearch>['hits'], total: number) {
   const box = $('search-body');
   box.replaceChildren();
   const groups = new Set(hits.map((h) => h.path)).size;
-  const noun = { book: ['chapter', 'chapters'], all: ['chapter', 'chapters'], plan: ['item', 'items'], codex: ['entry', 'entries'], scraps: ['scrap', 'scraps'] }[search.scope];
+  const noun = { chapter: ['chapter', 'chapters'], book: ['chapter', 'chapters'], all: ['chapter', 'chapters'], plan: ['item', 'items'], codex: ['entry', 'entries'], scraps: ['scrap', 'scraps'] }[search.scope];
   const summary = el('p', { className: 'search-summary' }, total
     ? `${total.toLocaleString()} ${total === 1 ? 'match' : 'matches'} for “${q}” in ${groups} ${groups === 1 ? noun[0] : noun[1]}`
     : `No matches for “${q}”.`);
-  const opt = (label: string, key: 'matchCase' | 'whole') => {
-    const cb = el('input', { type: 'checkbox', checked: search[key] });
-    cb.onchange = () => { search[key] = cb.checked; void runPanelSearch(); };
-    return el('label', { className: 'check' }, cb, label);
-  };
-  box.append(el('div', { className: 'search-head' }, summary, el('div', { className: 'search-opts' }, opt('Match case', 'matchCase'), opt('Whole words', 'whole'))));
+  box.append(el('div', { className: 'search-head' }, summary));
   if (hits.length < total) box.append(el('p', { className: 'quiet' }, `Showing the first ${hits.length.toLocaleString()}.`));
   // A scrap lives only in the Scraps, so its result is the whole scrap.
   if (search.scope === 'scraps') {
@@ -2848,7 +2893,7 @@ function renderSearch(q: string, hits: ReturnType<typeof runSearch>['hits'], tot
   }
   let path = '';
   let group: HTMLElement | null = null;
-  for (const h of hits) {
+  for (const [i, h] of hits.entries()) {
     if (h.path !== path) {
       path = h.path;
       const n = hits.filter((x) => x.path === path).length;
@@ -2856,6 +2901,7 @@ function renderSearch(q: string, hits: ReturnType<typeof runSearch>['hits'], tot
       box.append(group);
     }
     const b = el('button', { type: 'button', className: 'search-hit' }, el('span', { className: 'ctx' }, h.before), el('mark', {}, h.match), el('span', { className: 'ctx' }, h.after));
+    b.dataset.hit = String(i);
     const scope = search.scope;
     b.onclick = () => {
       if (scope === 'codex') showCodexPage(h.path);
@@ -2866,7 +2912,7 @@ function renderSearch(q: string, hits: ReturnType<typeof runSearch>['hits'], tot
   }
 }
 
-async function openAt(path: string, from: number, to: number) {
+async function openAt(path: string, from: number, to: number, focus = true) {
   setMode('write');
   await openFile(path);
   if (current?.path !== path) return;
@@ -2875,7 +2921,205 @@ async function openAt(path: string, from: number, to: number) {
   const b = Math.min(r.from + to, r.to);
   view.dispatch({ selection: EditorSelection.range(a, b), effects: EditorView.scrollIntoView(a, { y: 'center' }) });
   followCursor();
-  view.focus();
+  if (focus) view.focus();
+}
+
+// ---------- next, previous and replace ----------
+const canReplace = () => search.scope === 'chapter' || search.scope === 'book' || search.scope === 'all';
+const searchShown = () => panelTab === 'search' && document.body.classList.contains('panel-open');
+const chapterCount = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'chapter' : 'chapters'}`;
+const matchCount = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'match' : 'matches'}`;
+
+/** Colors the matches in the text while the Search tab is open on the manuscript. */
+let findShown = '';
+let findGen = -1;
+function paintFind() {
+  const re = searchShown() && canReplace() ? searchPattern(search.query, search.matchCase, search.whole) : null;
+  const key = re ? String(re) : '';
+  if (key === findShown && findGen === stateGen) return;
+  findShown = key;
+  findGen = stateGen;
+  view.dispatch({ effects: setFind.of(re) });
+}
+
+/** Which match is selected in the text, or -1. */
+function hitAt() {
+  if (!current || !canReplace()) return -1;
+  const r = rangeOf(current.path);
+  const { from, to } = view.state.selection.main;
+  return searchHits.findIndex((h) => h.path === current!.path && r.from + h.from === from && r.from + h.to === to);
+}
+
+/** The "3 of 12" counter, and which buttons can be used. */
+function paintFindBar() {
+  const manuscript = canReplace();
+  $('find-row').hidden = !manuscript;
+  const total = searchHits.length;
+  const at = hitAt();
+  $('find-count').textContent = !search.query.trim() ? '' : !total ? 'No matches' : at >= 0 ? `${(at + 1).toLocaleString()} of ${total.toLocaleString()}` : matchCount(total);
+  for (const id of ['find-prev', 'find-next', 'replace-one', 'replace-all']) $<HTMLButtonElement>(id).disabled = !total || replacing;
+  for (const b of document.querySelectorAll<HTMLElement>('#search-body .search-hit')) b.classList.toggle('on', manuscript && Number(b.dataset.hit) === at);
+}
+
+/** Makes sure the results belong to what is typed now and to the text as it is now. */
+async function freshHits() {
+  clearTimeout(searchTimer);
+  search.query = ($('search') as HTMLInputElement).value;
+  await runPanelSearch();
+}
+
+/** Goes to the match after (1) or before (-1) the cursor, on into the next chapter, and around at the ends. */
+async function stepFind(dir: 1 | -1) {
+  if (!canReplace()) { if (search.query !== ($('search') as HTMLInputElement).value) await freshHits(); return; }
+  await freshHits();
+  if (!searchHits.length) return;
+  const all = [...bookDocs.values()].flatMap((b) => b.paths);
+  const place = (p: string) => all.indexOf(p);
+  const r = rangeOf(current?.path);
+  const sel = view.state.selection.main;
+  const mine = current ? place(current.path) : -1;
+  const compare = (h: { path: string; from: number; to: number }) => {
+    if (h.path !== current?.path) return place(h.path) - mine;
+    return dir > 0 ? (r.from + h.from >= sel.to ? 1 : -1) : (r.from + h.to <= sel.from ? -1 : 1);
+  };
+  const pick = dir > 0 ? searchHits.find((h) => compare(h) > 0) ?? searchHits[0]
+    : searchHits.filter((h) => compare(h) < 0).pop() ?? searchHits[searchHits.length - 1];
+  await openAt(pick.path, pick.from, pick.to, false);
+  paintFindBar();
+  document.querySelector('#search-body .search-hit.on')?.scrollIntoView({ block: 'nearest' });
+}
+
+/** Replaces the selected match and goes to the next one. With none selected, it only goes to the next. */
+async function replaceOne() {
+  if (replacing || !canReplace()) return;
+  await freshHits();
+  const at = mode === 'write' ? hitAt() : -1;
+  if (at >= 0 && current) {
+    const h = searchHits[at];
+    const text = textOf(current.path);
+    const insert = fitReplacement(text.slice(h.from, h.to), search.query, $<HTMLInputElement>('replace').value, search.matchCase, /[’“”]/.test(text));
+    const from = rangeOf(current.path).from + h.from;
+    view.dispatch({ changes: { from, to: from + (h.to - h.from), insert }, selection: { anchor: from + insert.length }, userEvent: 'input.replace' });
+    // Going on to another chapter leaves this one's Ctrl+Z behind, so the panel can undo it too.
+    const edits = [{ from: h.from, to: h.to, insert }];
+    const after = applyEdits(text, edits);
+    lastReplace = { note: 'Replaced 1 match.', undo: [{ path: current.path, before: after, after: text, edits: reverseEdits(text, edits) }] };
+  }
+  await stepFind(1);
+}
+
+interface TextChange { path: string; before: string; after: string; edits: TextEdit[] }
+let replacing = false;
+let lastReplace: { note: string; undo: TextChange[] | null } | null = null;
+
+/** Replaces every match in the scope. More than one chapter is asked about first, and can be undone from the panel. */
+async function replaceAll() {
+  if (replacing || !canReplace()) return;
+  await freshHits();
+  const re = searchPattern(search.query, search.matchCase, search.whole);
+  if (!re || !searchHits.length) return;
+  const typed = $<HTMLInputElement>('replace').value;
+  const changes = (await manuscriptSources()).flatMap((s): TextChange[] => {
+    const edits = replaceEdits(s.text, re, search.query, typed, search.matchCase);
+    return edits.length ? [{ path: s.path, before: s.text, after: applyEdits(s.text, edits), edits }] : [];
+  });
+  const n = changes.reduce((sum, c) => sum + c.edits.length, 0);
+  const q = search.query.trim();
+  if (!n) { lastReplace = { note: 'Nothing to change: the text already reads that way.', undo: null }; paintReplaceNote(); return; }
+  if ((changes.length > 1 || !typed) && !window.confirm(`${typed ? `Replace “${q}” with “${typed}”` : `Delete “${q}”`} in ${changes.length === 1 ? 'this chapter' : chapterCount(changes.length)} (${matchCount(n)})?\n\nYou can undo it from the Search panel afterward.`)) return;
+  if (await changeTexts(changes, `Replace “${q}” with “${typed}”`)) {
+    lastReplace = { note: `${typed ? 'Replaced' : 'Deleted'} ${matchCount(n)} in ${chapterCount(changes.length)}.`, undo: changes.map((c) => ({ path: c.path, before: c.after, after: c.before, edits: reverseEdits(c.before, c.edits) })) };
+  }
+  await runPanelSearch();
+}
+
+async function undoReplace() {
+  const undo = lastReplace?.undo;
+  if (!undo || replacing) return;
+  const books = new Set(undo.map((c) => bookOf(c.path)).filter((b): b is Book => !!b));
+  const now = new Map((await sourcesOf([...books], undo.map((c) => c.path))).map((s) => [s.path, s.text]));
+  const same = undo.filter((c) => now.get(c.path) === c.before);
+  const left = undo.length - same.length;
+  if (same.length && !(await changeTexts(same, 'Undo a replace'))) return;
+  lastReplace = { note: `${same.length ? `Undone in ${chapterCount(same.length)}.` : ''}${left ? ` ${chapterCount(left)} changed since, so ${left === 1 ? 'it was' : 'they were'} left alone.` : ''}`.trim(), undo: null };
+  await runPanelSearch();
+}
+
+function paintReplaceNote() {
+  const box = $('replace-note');
+  box.hidden = !lastReplace;
+  if (!lastReplace) { box.replaceChildren(); return; }
+  box.replaceChildren(el('span', {}, lastReplace.note));
+  if (lastReplace.undo) {
+    const b = el('button', { type: 'button', className: 'link' }, 'Undo');
+    b.onclick = () => void undoReplace();
+    box.append(b);
+  }
+}
+
+/** A closed chapter's file with new text: its pictures stay with their paragraphs, and its lists of characters and places follow. */
+function fileWith(info: { text: string }, before: string, after: string) {
+  const { head } = splitFile(info.text);
+  const meta = new Header(head);
+  const was = before.split('\n');
+  const now = after.split('\n');
+  const raw = meta.get('images');
+  if (Array.isArray(raw) && raw.length && was.length === now.length) {
+    const pics = raw.map((x) => ({ ...x, at: String(x?.at || ''), n: Number(x?.n) || 0 }));
+    const lines = findAnchors(was, pics);
+    meta.setValue('images', raw.map((x, i) => {
+      const a = lines[i] >= 0 ? anchorAt(now, lines[i]) : null;
+      if (!a) return x;
+      const { n: _n, ...rest } = x;
+      return { ...rest, ...a };
+    }));
+  }
+  castInto(meta, after);
+  meta.set('updated', today());
+  return meta.toString() + after;
+}
+
+/**
+ * Changes the text of many chapters. Closed ones are saved together, all or none, before anything open is touched.
+ * Open ones change in the editor, so Ctrl+Z works there and they save as usual. False if nothing was changed.
+ */
+async function changeTexts(changes: TextChange[], message: string): Promise<boolean> {
+  let done = false;
+  replacing = true;
+  paintFindBar();
+  await runBookTask(async () => {
+    const isOpen = (p: string) => openFiles().some((f) => f.path === p);
+    const files: { path: string; content: string; sha: string }[] = [];
+    for (const c of changes) {
+      if (isOpen(c.path)) continue;
+      const info = bookOf(c.path)?.info.get(c.path);
+      if (!info || splitFile(info.text).body !== c.before) throw new Error('A chapter changed while replacing.');
+      files.push({ path: c.path, content: fileWith(info, c.before, c.after), sha: info.sha });
+    }
+    if (files.length) {
+      setStatus('Saving…', 'busy');
+      const r = await api.batch(files, message);
+      const sent = new Map(files.map((f) => [f.path, f.content]));
+      for (const f of r.files) {
+        const content = sent.get(f.path);
+        if (!content || !f.sha) continue;
+        bookOf(f.path)?.info.set(f.path, { path: f.path, sha: f.sha, text: content, data: splitFile(content).data });
+        const t = tree.find((x) => x.path === f.path);
+        if (t) { t.sha = f.sha; t.size = content.length; }
+      }
+      setStatus(dirtyFiles().length ? 'Unsaved changes' : 'Saved', dirtyFiles().length ? 'dirty' : 'ok');
+    }
+    const edits = changes.filter((c) => isOpen(c.path) && textOf(c.path) === c.before).flatMap((c) => {
+      const { from } = rangeOf(c.path);
+      return c.edits.map((e) => ({ from: from + e.from, to: from + e.to, insert: e.insert }));
+    });
+    if (edits.length) view.dispatch({ changes: edits, userEvent: 'input.replace.all' });
+    done = true;
+  });
+  replacing = false;
+  if (done) { void saveNow(); updateWords(); refreshCommentMarks(); board.render(); if (mode === 'timeline') timeline.render(); }
+  paintFindBar();
+  return done;
 }
 
 // ---------- scraps ----------
@@ -3094,11 +3338,11 @@ function openCommentSource(n: Note) {
   setMode('write');
   void openFile(n.from_path).then(() => {
     const body = textOf(n.from_path);
-    let i = n.quote ? body.indexOf(n.quote) : -1;
-    if (i < 0) i = Math.min(n.offset, body.length);
+    const at = n.quote ? commentSpan(body, n) : null;
+    const i = at ? at.from : Math.min(n.offset, body.length);
     const r = rangeOf(n.from_path);
     const a = Math.min(r.from + i, r.to);
-    const b = Math.min(a + (i >= 0 && n.quote ? n.quote.length : 0), r.to);
+    const b = Math.min(a + (at ? at.to - at.from : 0), r.to);
     view.dispatch({ selection: EditorSelection.range(a, b), effects: EditorView.scrollIntoView(a, { y: 'center' }) });
     followCursor();
     view.focus();
@@ -3688,26 +3932,55 @@ $('scraps-filter').addEventListener('input', () => renderScraps());
 $<HTMLSelectElement>('scraps-sort').addEventListener('change', (e) => { scrapSort = (e.target as HTMLSelectElement).value === 'story' ? 'story' : 'date'; localStorage.setItem('scrap-sort', scrapSort); renderScraps(); });
 $<HTMLFormElement>('search-form').addEventListener('submit', (e) => {
   e.preventDefault();
-  clearTimeout(searchTimer);
-  search.query = ($('search') as HTMLInputElement).value;
-  void runPanelSearch();
 });
+$('find-next').onclick = () => void stepFind(1);
+$('find-prev').onclick = () => void stepFind(-1);
+$('replace-one').onclick = () => void replaceOne();
+$('replace-all').onclick = () => void replaceAll();
+$('replace').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); void replaceOne(); }
+  if (e.key === 'Escape' && mode === 'write') view.focus();
+});
+for (const [id, key] of [['find-case', 'matchCase'], ['find-whole', 'whole']] as const) {
+  $(id).onchange = () => { search[key] = $<HTMLInputElement>(id).checked; void runPanelSearch(); };
+}
 $('search').addEventListener('input', () => {
   clearTimeout(searchTimer);
   const v = ($('search') as HTMLInputElement).value;
+  if (lastReplace) { lastReplace = null; paintReplaceNote(); }
   if (v.trim().length === 1) return;
   searchTimer = window.setTimeout(() => { search.query = v; void runPanelSearch(); }, 350);
 });
-$('search').addEventListener('keydown', (e) => { if (e.key === 'Escape' && mode === 'write') view.focus(); });
+$('search').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); void stepFind(e.shiftKey ? -1 : 1); return; } if (e.key === 'Escape' && mode === 'write') view.focus(); });
 const scopeSel = $<HTMLSelectElement>('search-scope');
 scopeSel.value = search.scope;
-scopeSel.onchange = () => { search.scope = scopeSel.value as SearchScope; localStorage.setItem('search-scope', search.scope); void runPanelSearch(); };
-// Ctrl+F (and Ctrl+Shift+F) open the Search panel instead of the browser's own find.
+function setSearchScope(scope: SearchScope) {
+  search.scope = scopeSel.value = scope;
+  $('find-row').hidden = !canReplace();
+  localStorage.setItem('search-scope', scope);
+  void runPanelSearch();
+}
+scopeSel.onchange = () => setSearchScope(scopeSel.value as SearchScope);
+// Ctrl+F (and Ctrl+Shift+F) open the Search panel instead of the browser's own find; Ctrl+H opens it on Replace.
+// F3 and Ctrl+G go to the next match, with Shift to the one before. On a Mac, Ctrl+H deletes a letter, so it stays.
+const onMac = /Mac|iP(hone|ad)/.test(navigator.platform);
 window.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'f' && !document.querySelector('dialog[open]')) {
     e.preventDefault();
     e.stopPropagation();
     openSearch();
+    return;
+  }
+  if (document.querySelector('dialog[open]') || e.altKey) return;
+  const key = e.key.toLowerCase();
+  if (key === 'h' && e.ctrlKey && !e.metaKey && !onMac) {
+    e.preventDefault();
+    e.stopPropagation();
+    openSearch($('replace') as HTMLInputElement);
+  } else if (key === 'f3' || (key === 'g' && (e.ctrlKey || e.metaKey))) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!searchShown() || !search.query.trim()) openSearch(); else void stepFind(e.shiftKey ? -1 : 1);
   }
 }, true);
 view.scrollDOM.addEventListener('scroll', () => { if (!fmtBar.hidden) placeFmtBar(); });
