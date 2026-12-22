@@ -1,0 +1,228 @@
+---
+// Marrekson, the writing app. Everything on this page runs in the browser; files load and save through /api.
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Marrekson</title>
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" href="/brand/marrekson-icon.png" />
+    <link rel="apple-touch-icon" href="/brand/marrekson-apple-touch.png" />
+    <link rel="stylesheet" href="/writer.css" />
+    <script is:inline>{ const t = localStorage.getItem('writer-theme') || 'dark'; document.documentElement.dataset.theme = t === 'teal' ? 'dark' : t; if (t === 'teal') document.documentElement.dataset.chrome = 'teal'; }</script>
+  </head>
+  <body>
+    <header id="bar">
+      <div class="bar-left">
+      <a id="brand" href="/write/" title="Marrekson"><img class="brand-on-dark" src="/brand/marrekson-light-text.png" alt="Marrekson" /><img class="brand-on-light" src="/brand/marrekson-dark-text.png" alt="Marrekson" /></a>
+      <button id="toggle-nav" type="button" class="tool" aria-label="Chapters" title="Show or hide the chapter list">☰</button>
+      <div class="seg hist" role="group" aria-label="History">
+        <button id="go-back" type="button" title="Back to where you just were (Alt+←)" aria-label="Back" disabled>‹</button>
+        <button id="go-forward" type="button" title="Forward again (Alt+→)" aria-label="Forward" disabled>›</button>
+      </div>
+      <div class="title-wrap">
+        <div class="title-line"><span id="doc-title"></span><span id="doc-blurb"></span><span id="doc-date"></span></div>
+        <div class="title-line sub"><span id="words"></span></div>
+      </div>
+      </div>
+      <div class="seg modes main-modes" role="group" aria-label="Main view">
+        <button id="main-write" type="button" aria-pressed="true" title="Write">Write</button>
+        <button id="main-plan" type="button" aria-pressed="false" title="Plan: the board and the planning timeline">Plan</button>
+        <button id="main-codex" type="button" aria-pressed="false" title="The codex: entries and trees">Codex</button>
+      </div>
+      <div class="bar-right">
+      <div class="bar-box">
+        <button id="export" type="button" class="tool" title="Export to Word, EPUB, PDF or Markdown">Export</button>
+        <button id="save" type="button" class="tool" title="Save now (Ctrl+S)">Save</button>
+        <span id="status" data-kind="busy">Loading…</span>
+      </div>
+      <div class="bar-box">
+        <span id="text-fit-wrap">
+        <button id="text-fit" type="button" class="tool" aria-expanded="false" title="Text size, width, spacing and font of the manuscript">Aa</button>
+        <div id="text-fit-pop" hidden>
+          <label>Text size <output id="fit-size-out"></output><input id="fit-size" type="range" min="14" max="30" step="1" /></label>
+          <label>Text width <output id="fit-width-out"></output><input id="fit-width" type="range" min="480" max="1200" step="20" /></label>
+          <label>Line spacing <output id="fit-lh-out"></output><input id="fit-lh" type="range" min="1.3" max="2.2" step="0.05" /></label>
+          <label>Space between paragraphs <output id="fit-gap-out"></output><input id="fit-gap" type="range" min="0.3" max="1.5" step="0.1" /></label>
+          <label class="fit-row">Font <select id="fit-font">
+            <option value="classic">Classic</option>
+            <option value="literata">Literata</option>
+            <option value="garamond">Garamond</option>
+            <option value="typewriter">Typewriter</option>
+            <option value="sans">Sans serif</option>
+          </select></label>
+          <label class="fit-check"><input id="fit-indent" type="checkbox" /> Indent first lines</label>
+          <button id="fit-reset" type="button" class="link">Back to normal</button>
+        </div>
+      </span>
+        <button id="book-art" type="button" class="tool" aria-pressed="true" title="Show graphics: book covers, spines and pictures">Graphics</button>
+        <button id="focus" type="button" class="tool" title="Focus mode in Write (Esc to leave)">Focus</button>
+        <button id="theme" type="button" class="tool" title="Switch between dark, teal and light">☀</button>
+      </div>
+      <button id="toggle-panel" type="button" class="tool" aria-pressed="false" title="Show or hide the side panel: Card, Codex, Scraps and Search">Side Panel</button>
+      <div id="music-slot" hidden></div>
+      </div>
+      <!-- Each view's own switch; moved by the app onto that view's second bar. -->
+      <div id="sub-holder" hidden>
+      <div id="whole" class="seg view-seg sub-write" role="group" aria-label="View">
+        <button id="view-chapter" type="button" aria-pressed="true" title="One chapter at a time">Chapter</button>
+        <button id="view-book" type="button" aria-pressed="false" title="Scroll through the whole book">Book</button>
+      </div>
+      <div class="seg sub-plan" role="group" aria-label="Plan view">
+        <button id="mode-board" type="button" aria-pressed="false" title="Plan the story on a corkboard">Board</button>
+        <button id="mode-timeline" type="button" aria-pressed="false" title="Chapters and cards by date, earliest at the top">Timeline</button>
+      </div>
+      <div class="seg sub-codex" role="group" aria-label="Codex view">
+        <button id="mode-codex" type="button" aria-pressed="false" title="Every codex entry, A to Z">Entries</button>
+        <button id="mode-family" type="button" aria-pressed="false" title="Character and family trees, drawn from the characters' Parents, Spouse and Children">Trees</button>
+      </div>
+      </div>
+    </header>
+
+    <aside id="nav" aria-label="Books and chapters">
+      <div id="nav-tree"></div>
+    </aside>
+
+    <main id="stage">
+      <div id="banner" role="status" hidden></div>
+      <div id="lenses" role="group" aria-label="Which names are colored in the text"></div>
+      <div id="editor"></div>
+      <section id="board" aria-label="Corkboard"></section>
+      <section id="timeline" aria-label="Timeline"></section>
+      <section id="family" aria-label="Trees"></section>
+      <section id="grid" aria-label="Bulk edit"></section>
+      <section id="codex-view" aria-label="Codex"></section>
+    </main>
+
+    <div id="panel-grip" role="separator" aria-orientation="vertical" title="Drag to resize the side panel. Double-click to reset."></div>
+    <aside id="panel" aria-label="Side panel">
+      <div class="panel-tabs" role="tablist">
+        <span class="tab-wrap"><button id="tab-chapter" type="button" role="tab" aria-selected="false">Card</button><button id="plus-chapter" type="button" class="tab-plus" title="New card at the end of this book" aria-label="New card">+</button></span>
+        <span class="tab-wrap"><button id="tab-codex" type="button" role="tab" aria-selected="true">Codex</button><button id="plus-codex" type="button" class="tab-plus" title="New codex entry (Ctrl+Shift+E)" aria-label="New codex entry">+</button></span>
+        <span class="tab-wrap"><button id="tab-scraps" type="button" role="tab" aria-selected="false">Scraps</button><button id="plus-scraps" type="button" class="tab-plus" title="New note" aria-label="New note">+</button></span>
+        <span class="tab-wrap"><button id="tab-search" type="button" role="tab" aria-selected="false" title="Search (Ctrl+F)">Search</button></span>
+        <button id="close-panel" type="button" class="tool" aria-label="Close the panel">✕</button>
+      </div>
+      <div id="chapter-pane" role="tabpanel">
+        <div id="chapter-body"></div>
+      </div>
+      <div id="scraps-pane" role="tabpanel">
+        <div class="seg scraps-kinds" role="group" aria-label="Show">
+          <button type="button" data-kind="scraps" title="Passages cut from the manuscript, kept for later">Scraps</button>
+          <button type="button" data-kind="notes" title="Notes to yourself, in the order you wrote them">Notes</button>
+          <button type="button" data-kind="comments" title="Comments on highlighted passages">Comments</button>
+        </div>
+        <div class="panel-head">
+          <input id="scraps-filter" type="search" placeholder="Search the Scrapyard" aria-label="Search the Scrapyard" />
+          <select id="scraps-sort" aria-label="Sort scraps" title="Sort scraps"><option value="date">Newest first</option><option value="story">Manuscript order</option></select>
+        </div>
+        <div id="scraps-body"></div>
+      </div>
+      <div id="search-pane" role="tabpanel">
+        <form id="search-form" class="panel-head search-form" role="search">
+          <input id="search" type="search" placeholder="Search" aria-label="Search" autocomplete="off" title="Search (Ctrl+F)" />
+          <select id="search-scope" aria-label="Where to search" title="Where to search">
+            <option value="book">This book</option>
+            <option value="all">All books</option>
+            <option value="plan">Planning</option>
+            <option value="codex">Codex</option>
+            <option value="scraps">Scraps</option>
+          </select>
+        </form>
+        <div id="search-body"></div>
+      </div>
+      <div id="codex-pane" role="tabpanel">
+        <div class="panel-head">
+          <input id="panel-search" type="search" placeholder="Search the codex" aria-label="Search the codex" />
+          <button id="bulk-edit" type="button" class="tool" title="Bulk edit: all entries in an editable grid" aria-label="Bulk edit">▦</button>
+          <button id="codex-settings" type="button" class="tool" title="Codex settings: default colors and looks, order of types, new types" aria-label="Codex settings">⚙</button>
+        </div>
+        <div id="panel-body"></div>
+      </div>
+    </aside>
+
+    <dialog id="entry-dialog">
+      <form id="entry-form" method="dialog">
+        <h2>New codex entry</h2>
+        <label>Name <input name="name" required autocomplete="off" /></label>
+        <label>Type <select id="entry-type" name="type"></select></label>
+        <label id="entry-role-field">Role <select id="entry-role" name="role"><option value="primary">Primary</option><option value="secondary" selected>Secondary</option><option value="tertiary">Tertiary</option><option value="incidental">Incidental</option></select></label>
+        <label id="entry-secondary-field" class="check"><input type="checkbox" id="entry-secondary" name="secondary" /> Secondary element</label>
+        <label id="entry-owner-field">Secondary to <select id="entry-owner" name="secondary_to"></select></label>
+        <label>Other names <small>(separated by commas)</small> <input name="aliases" autocomplete="off" /></label>
+        <label>Summary <small>(shown in pop-up cards)</small> <textarea name="summary" rows="3"></textarea></label>
+        <p id="entry-error" class="error" role="alert"></p>
+        <div class="actions">
+          <button id="entry-cancel" type="button">Cancel</button>
+          <button id="entry-create" type="submit" class="primary">Create entry</button>
+        </div>
+      </form>
+    </dialog>
+
+
+    <button id="sel-add" type="button" hidden>+ Add to codex</button>
+    <div id="fmt-bar" role="toolbar" aria-label="Format the selected text" hidden>
+      <button type="button" data-fmt="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+      <button type="button" data-fmt="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+      <button type="button" data-fmt="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+      <button type="button" data-fmt="highlight" title="Highlight (Ctrl+Shift+H)" class="hl-btn"><span class="hl-swatch"></span>Highlight</button>
+      <button type="button" data-fmt="colors" title="Other highlight colors" class="hl-more">▾</button>
+      <span class="fmt-sep"></span>
+      <button type="button" data-fmt="codex" title="Add to the codex">+ Codex</button>
+      <button type="button" data-fmt="nocolor" id="fmt-nocolor" title="This phrase is someone else: stop coloring it">⊘ Don't color</button>
+      <button type="button" data-fmt="comment" title="Comment on this passage">💬 Comment</button>
+      <button type="button" data-fmt="scrap" title="Cut this and keep it in the Scrapyard">✂ Send to Scrapyard</button>
+      <div class="hl-colors" hidden></div>
+    </div>
+
+    <dialog id="comment-dialog">
+      <form id="comment-form" method="dialog">
+        <h2>Add comment</h2>
+        <blockquote id="comment-quote"></blockquote>
+        <label>Comment <textarea id="comment-text" rows="5" placeholder="What about this?"></textarea></label>
+        <p id="comment-error" class="error" role="alert"></p>
+        <div class="actions">
+          <button id="comment-cancel" type="button">Cancel</button>
+          <button id="comment-save" type="submit" class="primary">Save comment</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="export-dialog">
+      <form id="export-form" method="dialog">
+        <h2>Export</h2>
+        <fieldset>
+          <legend>What to export</legend>
+          <label class="check"><input type="radio" name="scope" value="book" checked /> <span id="export-book-label">The whole book</span></label>
+          <label class="check"><input type="radio" name="scope" value="chapter" /> <span id="export-chapter-label">This chapter</span></label>
+        </fieldset>
+        <fieldset>
+          <legend>Format</legend>
+          <label class="check"><input type="radio" name="format" value="docx" checked /> <span><strong>Word (.docx)</strong> <small>For editors, agents, Vellum, Atticus or InDesign. Standard manuscript layout.</small></span></label>
+          <label class="check"><input type="radio" name="format" value="epub" /> <span><strong>EPUB</strong> <small>An e-book for Apple Books, Kindle or any reader.</small></span></label>
+          <label class="check"><input type="radio" name="format" value="pdf" /> <span><strong>PDF</strong> <small>Opens the print window. Choose "Save as PDF".</small></span></label>
+          <label class="check"><input type="radio" name="format" value="md" /> <span><strong>Markdown</strong> <small>Plain text with formatting, one file.</small></span></label>
+        </fieldset>
+        <label class="name-field">File name <input name="filename" autocomplete="off" /></label>
+        <p class="quiet">Only your chapter titles and text are exported. Codex colors, chapter details and notes stay out.</p>
+        <p id="export-status" class="quiet" role="status"></p>
+        <div class="actions">
+          <button id="export-cancel" type="button">Close</button>
+          <button id="export-go" type="submit" class="primary">Export</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script>
+      import '../writer/main.ts';
+    </script>
+      <dialog id="grid-confirm" class="confirm-dialog">
+      <h2>Bulk edit</h2>
+      <p>Bulk edit shows the codex as a grid where every cell can be changed. <strong>Each change saves to the codex by itself</strong>, a moment after you make it. There is no Cancel.</p>
+      <div class="actions"><button id="grid-cancel" type="button">Not now</button><button id="grid-go" type="button" class="primary">Start bulk edit</button></div>
+    </dialog>
+</body>
+</html>

@@ -1,0 +1,34 @@
+---
+import Base from '../layouts/Base.astro';
+import { getCollection } from 'astro:content';
+
+const all = await getCollection('codex');
+const index = all.map((e) => ({
+  url: `/${e.id}/`,
+  name: e.data.name,
+  aliases: e.data.aliases,
+  summary: e.data.summary,
+  text: (e.body || '').slice(0, 4000),
+}));
+---
+<Base title="Search">
+  <h1>Search</h1>
+  <p class="lede" id="count"></p>
+  <ul class="cards" id="results"></ul>
+  <script type="application/json" id="index" set:html={JSON.stringify(index)} />
+  <script is:inline>
+    const index = JSON.parse(document.getElementById('index').textContent);
+    const q = (new URLSearchParams(location.search).get('q') || '').trim().toLowerCase();
+    document.querySelector('form.search input').value = q;
+    const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const score = (e) => {
+      if (!q) return 0;
+      if (e.name.toLowerCase() === q || e.aliases.some((a) => a.toLowerCase() === q)) return 3;
+      if (e.name.toLowerCase().includes(q) || e.aliases.some((a) => a.toLowerCase().includes(q))) return 2;
+      return (e.summary + ' ' + e.text).toLowerCase().includes(q) ? 1 : 0;
+    };
+    const hits = index.map((e) => [score(e), e]).filter(([s]) => s > 0).sort((a, b) => b[0] - a[0]);
+    document.getElementById('count').textContent = q ? `${hits.length} result${hits.length === 1 ? '' : 's'} for “${q}”` : 'Type a name or word in the search box.';
+    document.getElementById('results').innerHTML = hits.map(([, e]) => `<li><a href="${e.url}"><strong>${esc(e.name)}</strong><span>${esc(e.summary)}</span></a></li>`).join('');
+  </script>
+</Base>

@@ -1,0 +1,100 @@
+// Local test server for the writing app: serves dist/ and fakes /api against a folder.
+// Usage: node dev/server.mjs <vault-folder> [port]
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+const VAULT = path.resolve(process.argv[2] || '.');
+const PORT = Number(process.argv[3] || 4322);
+const DIST = path.resolve('dist');
+const ALLOWED = /^(codex|series|books|templates|scrapyard)\/[A-Za-z0-9._\- /]+\.md$/;
+const sha = (s) => crypto.createHash('sha1').update(s).digest('hex');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
+
+function walk(dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+    const p = path.join(dir, d.name);
+    return d.isDirectory() ? walk(p) : [p];
+  });
+}
+const send = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+
+http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  if (url.pathname === '/api/tree') {
+    const files = walk(VAULT).map((f) => path.relative(VAULT, f).replace(/\\/g, '/')).filter((p) => ALLOWED.test(p))
+      .map((p) => { const c = fs.readFileSync(path.join(VAULT, p), 'utf8'); return { path: p, sha: sha(c), size: c.length }; });
+    return send(res, 200, { files });
+  }
+  if (url.pathname === '/api/file' && req.method === 'GET') {
+    const p = url.searchParams.get('path');
+    if (!ALLOWED.test(p || '')) return send(res, 400, { error: 'bad path' });
+    const f = path.join(VAULT, p);
+    if (!fs.existsSync(f)) return send(res, 404, { error: 'File not found.' });
+    const c = fs.readFileSync(f, 'utf8');
+    return send(res, 200, { path: p, sha: sha(c), content: c });
+  }
+  if (url.pathname === '/api/file' && req.method === 'PUT') {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const { path: p, content, sha: base } = JSON.parse(raw);
+    if (!ALLOWED.test(p || '')) return send(res, 400, { error: 'bad path' });
+    const f = path.join(VAULT, p);
+    const exists = fs.existsSync(f);
+    if (exists && !base) return send(res, 409, { error: 'A file with that name already exists.' });
+    if (exists && sha(fs.readFileSync(f, 'utf8')) !== base) return send(res, 409, { error: 'This file changed somewhere else since you opened it.' });
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, content);
+    return send(res, 200, { path: p, sha: sha(content) });
+  }
+  if (url.pathname === '/api/batch' && req.method === 'POST') {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const { files } = JSON.parse(raw);
+    for (const f of files) {
+      if (!ALLOWED.test(f.path || '')) return send(res, 400, { error: 'bad path' });
+      const full = path.join(VAULT, f.path);
+      const exists = fs.existsSync(full);
+      if (f.sha && exists && sha(fs.readFileSync(full, 'utf8')) !== f.sha) return send(res, 409, { error: `${f.path} changed somewhere else since you opened it.` });
+      if (!f.sha && exists && !f.delete) return send(res, 409, { error: `A file named ${f.path} already exists.` });
+    }
+    const out = [];
+    for (const f of files) {
+      const full = path.join(VAULT, f.path);
+      if (f.delete) { fs.rmSync(full, { force: true }); out.push({ path: f.path, sha: null }); continue; }
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, f.content);
+      out.push({ path: f.path, sha: sha(f.content) });
+    }
+    return send(res, 200, { files: out });
+  }
+  if (url.pathname === '/api/media' && req.method === 'PUT') {
+    const key = url.searchParams.get('key') || '';
+    if (!/^images\/[a-z0-9-]+\/[a-z0-9-]+\.(jpg|jpeg|png|webp|gif)$/.test(key)) return send(res, 400, { error: 'bad key' });
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const f = path.join(VAULT, '_media', key);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, Buffer.concat(chunks));
+    return send(res, 200, { key });
+  }
+  if (url.pathname === '/api/suno') {
+    // Fake Suno: a playlist link gives three songs.
+    const link = url.searchParams.get('url') || '';
+    const ids = /playlist/.test(link) ? ['a1', 'b2', 'c3'] : [(link.match(/song\/([\w-]+)/) || [])[1] || 'x'];
+    return send(res, 200, { name: /playlist/.test(link) ? 'Test playlist' : '', tracks: ids.map((id, i) => ({ id, title: `Song ${i + 1} (${id})`, image: '' })) });
+  }
+  if (url.pathname.startsWith('/media/')) {
+    const f = path.join(VAULT, '_media', decodeURIComponent(url.pathname.slice(7)));
+    if (!f.startsWith(path.join(VAULT, '_media')) || !fs.existsSync(f)) { res.writeHead(404); return res.end('not found'); }
+    res.writeHead(200, { 'Content-Type': f.endsWith('.png') ? 'image/png' : f.endsWith('.mp3') ? 'audio/mpeg' : 'image/jpeg' });
+    return fs.createReadStream(f).pipe(res);
+  }
+  let p = path.join(DIST, decodeURIComponent(url.pathname));
+  if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'index.html');
+  if (!p.startsWith(DIST) || !fs.existsSync(p)) { res.writeHead(404); return res.end('not found'); }
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream' });
+  fs.createReadStream(p).pipe(res);
+}).listen(PORT, () => console.log(`writer test server on http://localhost:${PORT}, vault ${VAULT}`));

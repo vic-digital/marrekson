@@ -1,0 +1,53 @@
+---
+import Base from '../../layouts/Base.astro';
+import { getCollection, render } from 'astro:content';
+import { wikiToHtml } from '../../lib/links.mjs';
+
+export async function getStaticPaths() {
+  const all = await getCollection('codex');
+  return all.map((entry) => {
+    const [type, ...rest] = entry.id.split('/');
+    return { params: { type, slug: rest.join('/') }, props: { entry } };
+  });
+}
+const { entry } = Astro.props;
+const d = entry.data;
+const { Content } = await render(entry);
+const media = (import.meta.env.PUBLIC_MEDIA_BASE_URL || '/media').replace(/\/$/, '');
+const chapter = d.first_appears == null ? '' : d.first_appears === 0 ? 'Prologue' : `Chapter ${d.first_appears}`;
+const join = (xs: string[]) => xs.map(wikiToHtml).join(', ');
+const facts: [string, string][] = [
+  ['Also called', d.aliases.join(', ')],
+  ['Home', wikiToHtml(d.home)],
+  ['Members', join(d.members || [])],
+  ['Nation', wikiToHtml(d.nation)],
+  ['Belongs to', join(d.organizations)],
+  ['Parents', join(d.parents)],
+  ['Adoptive parents', join(d.adoptive_parents || [])],
+  ['Spouse', wikiToHtml(d.spouse)],
+  ['Children', join(d.children)],
+  ['Born', d.born],
+  ['Died', d.died],
+  ['Date', d.date],
+  ['Place', join(d.place)],
+  ['Who', join(d.participants)],
+  ['Related', join(d.related)],
+  ['First appears', chapter],
+].filter(([, v]) => v) as [string, string][];
+---
+<Base title={d.name} current={entry.id.split('/')[0]}>
+  <div class="entry">
+    <article class="prose">
+      <h1>{d.name} {d.status !== 'final' && <span class={`badge ${d.status}`}>{d.status}</span>}</h1>
+      {d.summary && <p class="lede">{d.summary}</p>}
+      <Content />
+    </article>
+    <aside class="facts">
+      {d.image && media && <div class="portrait"><img src={`${media}/${d.image}`} alt={d.name} /></div>}
+      {d.theme && media && <audio controls preload="none" src={`${media}/${d.theme}`} style="width:100%;margin-bottom:12px"></audio>}
+      <dl>
+        {facts.map(([k, v]) => (<><dt>{k}</dt><dd set:html={v} /></>))}
+      </dl>
+    </aside>
+  </div>
+</Base>

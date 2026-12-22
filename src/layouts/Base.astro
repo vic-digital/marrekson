@@ -1,0 +1,37 @@
+---
+import '../styles/global.css';
+import { getCollection } from 'astro:content';
+import { TYPE_LABELS } from '../lib/links.mjs';
+
+interface Props { title: string; current?: string }
+const { title, current } = Astro.props;
+const all = await getCollection('codex');
+const present = Object.keys(TYPE_LABELS).filter((t) => all.some((e) => e.id.startsWith(`${t}/`)));
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title} · Codex</title>
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+  </head>
+  <body>
+    <header class="site">
+      <div class="wrap">
+        <a class="brand" href="/">Codex<small>Marrekson</small></a>
+        <nav class="types">
+          {present.map((t) => (
+            <a href={`/${t}/`} aria-current={current === t ? 'page' : undefined}>{TYPE_LABELS[t]}</a>
+          ))}
+        </nav>
+        <a class="write-link" href="/write/" title="Open Marrekson, the writing app">Marrekson</a>
+        <form class="search" action="/search/" role="search">
+          <input type="search" name="q" placeholder="Search the codex" aria-label="Search the codex" />
+        </form>
+      </div>
+    </header>
+    <main class="wrap"><slot /></main>
+  </body>
+</html>

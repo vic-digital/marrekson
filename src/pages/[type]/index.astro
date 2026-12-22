@@ -1,0 +1,27 @@
+---
+import Base from '../../layouts/Base.astro';
+import { getCollection } from 'astro:content';
+import { TYPE_LABELS } from '../../lib/links.mjs';
+
+export async function getStaticPaths() {
+  const all = await getCollection('codex');
+  return Object.keys(TYPE_LABELS)
+    .map((type) => ({
+      params: { type },
+      props: { entries: all.filter((e) => e.id.startsWith(`${type}/`)).sort((a, b) => a.data.name.localeCompare(b.data.name)) },
+    }))
+    .filter((p) => p.props.entries.length);
+}
+const { type } = Astro.params;
+const { entries } = Astro.props;
+const label = TYPE_LABELS[type as keyof typeof TYPE_LABELS];
+---
+<Base title={label} current={type}>
+  <h1>{label}</h1>
+  <p class="lede">{entries.length} {entries.length === 1 ? 'entry' : 'entries'}</p>
+  <ul class="cards">
+    {entries.map((e) => (
+      <li><a href={`/${e.id}/`}><strong>{e.data.name}</strong><span>{e.data.summary}</span></a></li>
+    ))}
+  </ul>
+</Base>
