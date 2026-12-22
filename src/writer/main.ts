@@ -1116,9 +1116,11 @@ function renderChapterPane() {
   const book = bookOf(path);
   const isCard = isCardPath(path);
   if (book) {
-    const after = el('button', { type: 'button', className: 'button add-after-wide' }, '+ Add card after this one');
+    const after = el('button', { type: 'button', className: 'button add-after-wide' }, '+ Blank card after this');
     after.onclick = () => void addCard(book, book.paths.indexOf(path) + 1, { follows: true });
-    form.append(after);
+    const cont = el('button', { type: 'button', className: 'button add-after-wide', title: 'A new card after this one with the same point of view and date' }, '↪ Continue: same POV and date');
+    cont.onclick = () => void addCard(book, book.paths.indexOf(path) + 1, { follows: true, same: true });
+    form.append(el('div', { className: 'add-after-pair' }, after, cont));
     // The switch that makes a card count as a chapter (or takes a chapter out of the count).
     const sw = el('input', { type: 'checkbox', checked: !isCard });
     sw.onchange = () => { sw.disabled = true; void convertItem(path, sw.checked); };
@@ -1588,11 +1590,13 @@ function renderNav() {
       if (pc) btn.style.setProperty('--pov', pc);
       if (current?.path === path) btn.setAttribute('aria-current', 'true');
       btn.onclick = () => { setMode('write'); void openFile(path); document.body.classList.remove('nav-open'); };
-      const after = el('button', { type: 'button', className: 'add-after', title: 'Add a card after this one' }, '+');
+      const after = el('button', { type: 'button', className: 'add-after', title: 'Add a blank card after this one' }, '+');
       after.onclick = () => void addCard(b.doc, b.doc.paths.indexOf(path) + 1, { follows: true });
+      const cont = el('button', { type: 'button', className: 'add-after add-continue', title: 'Continue: add a card after this one with the same point of view and date' }, '↪');
+      cont.onclick = () => void addCard(b.doc, b.doc.paths.indexOf(path) + 1, { follows: true, same: true });
       const sec = el('button', { type: 'button', className: 'add-after add-section', title: 'Add a section header after this' }, '§');
       sec.onclick = () => addSectionAfter(b.doc, path);
-      ol.append(el('li', {}, btn, sec, after));
+      ol.append(el('li', {}, btn, sec, after, cont));
     }
     details.append(ol);
     const cards = b.doc.paths.filter(isCardPath).length;
@@ -2082,15 +2086,21 @@ function itemLabel(book: Book, path: string, lab = labels(book, chapterData)) {
 }
 
 // Adds a plan card at a spot in the story (after a chapter, at the start of a section, or at the end) and opens it.
+// `same`: starts with the point of view and date of the item before it, to carry straight on with that character.
 // `follows`: added with "after this one", so it takes the next letter (2A, 2B) even past the last chapter.
-function addCard(book: Book, index: number, opts: { section?: Section; open?: boolean; kind?: 'plan' | 'lore'; follows?: boolean } = {}) {
+async function addCard(book: Book, index: number, opts: { section?: Section; open?: boolean; kind?: 'plan' | 'lore'; follows?: boolean; same?: boolean } = {}) {
+  // Unsaved panel changes come first, since they may hold the point of view to copy. This must happen before
+  // the book task: saving them can start a book task of its own, which would wait for this one forever.
+  const before = book.paths[index - 1];
+  await settlePane();
+  if (before && book.paths.includes(before)) index = book.paths.indexOf(before) + 1;
   return runBookTask(async () => {
     await saveNow();
     const at = Math.max(0, Math.min(index, book.story.length));
     const prevPath = book.paths[at - 1];
     const prev = prevPath ? chapterData(prevPath) : undefined;
     const path = uniquePath(book, 'cards', `card-${Date.now().toString(36).slice(-5)}`);
-    const content = makeFile({ type: 'card', kind: opts.kind || 'plan', title: '', alt_title: '', pov: '', dates: String(prev?.dates || ''), status: 'idea', summary: '', created: today(), updated: today(), ...(opts.follows ? { follows: true } : {}) }, '');
+    const content = makeFile({ type: 'card', kind: opts.kind || 'plan', title: '', alt_title: '', pov: opts.same ? String(prev?.pov || '') : '', dates: String(prev?.dates || ''), ...(opts.same && prev?.end_date ? { end_date: String(prev.end_date) } : {}), status: 'idea', summary: '', created: today(), updated: today(), ...(opts.follows ? { follows: true } : {}) }, '');
     const sec = opts.section;
     const headerAt = sec ? (sec.before === null ? book.story.length : book.story.indexOf(sec.before)) : -1;
     book.story.splice(at, 0, book.rel(path));

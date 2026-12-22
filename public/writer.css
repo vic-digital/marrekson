@@ -852,8 +852,16 @@ body.grid-open #editor, body.grid-open #board, body.grid-open #timeline, body.gr
 /* A point-of-view color shows on plan and lore cards too; the dashed edge still tells them from chapters. */
 .card.kind-plan[style*='--lead'], .card.kind-lore[style*='--lead'] { background: color-mix(in srgb, var(--lead) var(--wash, 16%), var(--paper)); border-left-style: solid; }
 .card.kind-plan .card-title, .card.kind-lore .card-title { font-style: italic; }
-.card-add { position: absolute; right: -11px; top: 50%; transform: translateY(-50%); z-index: 3; width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 1px solid var(--rule); background: var(--paper); color: var(--accent); font-size: 14px; line-height: 1; opacity: 0; }
-.size-list .card-add, .size-full .card-add { right: auto; left: 50%; top: auto; bottom: -10px; transform: translateX(-50%); }
+.card-adds { position: absolute; right: -11px; top: 50%; transform: translateY(-50%); z-index: 3; display: flex; flex-direction: column; gap: 1px; }
+.card-add { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 1px solid var(--rule); background: var(--paper); color: var(--accent); font-size: 14px; line-height: 1; opacity: 0; }
+.card-continue { font-size: 12px; }
+.card-adds:hover { z-index: 6; }
+.chapters .add-after.add-continue { right: 2px; font-size: 13px; }
+.chapters .add-after:not(.add-continue):not(.add-section) { right: 26px; }
+.chapters .add-after.add-section { right: 50px; }
+.add-after-pair { display: flex; flex-wrap: wrap; gap: 6px; }
+.add-after-pair .add-after-wide { flex: 1 1 auto; }
+.size-list .card-adds, .size-full .card-adds { right: auto; left: 50%; top: auto; bottom: -10px; transform: translateX(-50%); flex-direction: row; gap: 4px; }
 .card:hover .card-add, .card-add:focus { opacity: 1; }
 .ghost-card { display: flex; align-items: center; justify-content: center; min-height: 30px; border: 1px dashed var(--rule); border-left-width: 1px; background: none; color: var(--muted); font-size: 13px; opacity: 0; cursor: pointer; }
 .zone:hover > .ghost-card, .zone.empty > .ghost-card, .ghost-card:focus { opacity: 1; }

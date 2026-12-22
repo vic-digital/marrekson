@@ -43,7 +43,7 @@ export interface BoardContext {
   /** Brings a scrap into a book as a card (or back as what it was). */
   restoreScrap: (to: Book, scrap: Scrap, index: number, section?: Section) => Promise<void>;
   /** Adds a plan card at a story position (optionally at the start of a section) and opens it in the side panel. */
-  addCard: (book: Book, index: number, opts?: { section?: Section; follows?: boolean }) => Promise<void>;
+  addCard: (book: Book, index: number, opts?: { section?: Section; follows?: boolean; same?: boolean }) => Promise<void>;
   /** Makes a card count as a chapter, or turns a chapter back into a plan card. */
   convert: (path: string, toChapter: boolean) => Promise<void>;
   /** Plans or Lore were shown or hidden, so the chapter list redraws too. */
@@ -145,10 +145,11 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
     });
   }
 
-  function newCard(b: Book, index: number, section?: Section, follows = false) {
-    return ctx.addCard(b, index, { section, follows }).then(() => render());
+  function newCard(b: Book, index: number, section?: Section, follows = false, same = false) {
+    return ctx.addCard(b, index, { section, follows, same }).then(() => render());
   }
-  const after = (p: string) => { const b = bookOfPath(p); if (b) void newCard(b, b.paths.indexOf(p) + 1, undefined, true); };
+  /** A new card after this one: blank, or `same` to start with its point of view and date. */
+  const after = (p: string, same = false) => { const b = bookOfPath(p); if (b) void newCard(b, b.paths.indexOf(p) + 1, undefined, true, same); };
 
   function deleteCard(path: string) {
     const b = bookOfPath(path);
@@ -217,9 +218,11 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
     more.onclick = (e) => { e.stopPropagation(); menuFor = menuFor === path && menuLane === lane ? '' : path; menuLane = lane; armedDelete = ''; render(); };
     const line = el('div', { className: 'card-line' }, twirl, tag, titleText, more);
     node.append(line);
-    const add = el('button', { type: 'button', className: 'card-add', title: 'Add a card after this' }, '+');
+    const add = el('button', { type: 'button', className: 'card-add', title: 'Add a blank card after this' }, '+');
     add.onclick = (e) => { e.stopPropagation(); after(path); };
-    node.append(add);
+    const cont = el('button', { type: 'button', className: 'card-add card-continue', title: `Continue: add a card after this with the same point of view${pov ? ` (${pov})` : ''} and date` }, '↪');
+    cont.onclick = (e) => { e.stopPropagation(); after(path, true); };
+    node.append(el('div', { className: 'card-adds' }, add, cont));
     const sub = subtitle(path);
     const tags: HTMLElement[] = [];
     if (pov) tags.push(el('span', { className: 'tag pov' }, pov));
@@ -365,7 +368,8 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
     const item = (label: string, run: () => void) => { const bt = el('button', { type: 'button', className: 'menu-item' }, label); bt.onclick = () => { menuFor = ''; run(); }; m.append(bt); };
     const many = () => (selected.has(path) ? orderSelected().filter((p) => bookOfPath(p) === b) : [path]);
     item('Open in the editor', () => ctx.openChapter(path));
-    item('Add a card after this', () => after(path));
+    item('Add a blank card after this', () => after(path));
+    item('Continue: add a card with the same POV and date', () => after(path, true));
     if (isCard(path)) item('Make it a chapter', () => void ctx.convert(path, true).then(() => render()));
     else item('Make it a plan card (out of the chapter count)', () => void ctx.convert(path, false).then(() => render()));
     item('Scrap it (keeps it in Scraps)', () => void ctx.scrapItems(b, many()).then(() => render()));
