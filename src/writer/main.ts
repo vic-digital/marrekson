@@ -1567,13 +1567,13 @@ function renderNav() {
     if (editingArt === b.folder) details.append(bookArtEditor(b.doc));
     if (b.doc.cover) details.append(el('img', { className: 'book-cover', src: `${MEDIA}/${b.doc.cover}`, alt: `Cover of ${b.name}` }));
     const ol = el('ol', { className: 'chapters' });
-    const lab = labels(b.doc, chapterData);
+    // Only chapters and section headers: cards live in Plan until "Counts as a chapter" is ticked.
     for (const item of b.doc.outline()) {
       if (item.kind === 'section') { ol.append(sectionRow(b.doc, item.section)); continue; }
       const path = `${b.doc.folder}/${item.rel}`;
-      const card = isCardPath(path);
+      if (isCardPath(path)) continue;
       const d = chapterData(path);
-      const btn = el('button', { type: 'button', className: `chapter${card ? ` card-item kind-${cardKind(d)}` : ''}`, title: String(d?.alt_title || '') || undefined }, itemLabel(b.doc, path, lab));
+      const btn = el('button', { type: 'button', className: 'chapter', title: String(d?.alt_title || '') || undefined }, shortTitle(chapterTitle(path)));
       const pc = povColor(path);
       if (pc) btn.style.setProperty('--pov', pc);
       if (current?.path === path) btn.setAttribute('aria-current', 'true');
@@ -1585,7 +1585,8 @@ function renderNav() {
       ol.append(el('li', {}, btn, sec, after));
     }
     details.append(ol);
-    if (!b.doc.story.length) details.append(el('p', { className: 'quiet empty-book' }, 'Nothing here yet.'));
+    const cards = b.doc.paths.filter(isCardPath).length;
+    if (!b.chapters.length) details.append(el('p', { className: 'quiet empty-book' }, cards ? `No ${W().chapters.toLowerCase()} yet. ${cards} ${cards === 1 ? 'card is' : 'cards are'} in Plan.` : 'Nothing here yet.'));
     const add = el('button', { type: 'button', className: 'link add-chapter' }, b.doc.story.length ? '+ Card at the end' : '+ First card');
     add.onclick = () => void addCard(b.doc, b.doc.story.length);
     details.append(add);
@@ -2060,7 +2061,6 @@ function addChapterAfter(book: Book, after: string | null) {
   });
 }
 
-// What the board and chapter list show: plan cards and lore cards can each be hidden.
 const isCardPath = (p: string) => p.includes('/cards/');
 /** "CH 12: Anna 3" for a chapter, "12A Title" for a card. */
 function itemLabel(book: Book, path: string, lab = labels(book, chapterData)) {
