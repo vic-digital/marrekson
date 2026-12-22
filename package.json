@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
+    "build": "node scripts/build.mjs",
     "build:demo": "PUBLIC_DEMO=1 astro build && node scripts/demo-dist.mjs",
     "preview": "astro preview"
   },
