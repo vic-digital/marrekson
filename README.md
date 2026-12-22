@@ -7,7 +7,7 @@ Your work is plain Markdown files in your own GitHub repository, so nothing is l
 ## What it does
 
 - **Write**: a distraction-free chapter editor. Codex names are colored as you type; hover one for a quick card. There's a Chapter view or a whole-Book view, Focus mode, pictures beside paragraphs, comments, and Export to Word, EPUB, PDF or Markdown.
-- **Plan**: a **Board** of chapters and planning cards (List, Labels, Index cards, Full cards or a Bulk grid), and a **Timeline** with one column per character, place or event.
+- **Plan**: a **Board** of chapters and planning cards (List, Mini cards, Index cards, Full cards or a Bulk grid), and a **Timeline** with one column per character, place or event.
 - **Codex**: entries A to Z, plus **Trees**, family trees drawn from parents, spouses and children.
 - **Book / Series**: show one book, or every book in a series, in the chapter list, the board and the timeline.
 - **Side panel**: Card (a chapter's or card's details), Codex, Scraps (cut text, notes and comments) and Search.

@@ -499,7 +499,7 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
     root.append(el('div', { className: 'board-bar' },
       scopeControl(ctx.books(), ctx.currentBook()),
       seg('Group', [['sections', 'By section'], ['characters', 'By character']], group, (v) => { group = v as Group; localStorage.setItem('board-group', v); }),
-      seg('Size', [['list', 'List'], ['headline', 'Labels'], ['index', 'Index cards'], ['full', 'Full cards'], ['grid', 'Bulk grid']], size, (v) => setSize(v as Size)),
+      seg('Size', [['list', 'List'], ['headline', 'Mini cards'], ['index', 'Index cards'], ['full', 'Full cards'], ['grid', 'Bulk grid']], size, (v) => setSize(v as Size)),
       add, count));
     const povList = el('datalist', { id: 'board-pov' });
     for (const e of ctx.entries().filter((x) => x.folder === 'characters')) povList.append(el('option', { value: e.name }));
