@@ -1053,3 +1053,10 @@ input.set-box:hover:not(:disabled), textarea.set-box:hover { border-color: var(-
 .pd-buttons button { border: 1px solid var(--rule); background: transparent; color: var(--ink); border-radius: 8px; padding: 6px 14px; }
 .pd-buttons button.primary { background: var(--accent); border-color: var(--accent); color: var(--paper); font-weight: 600; }
 .pd-buttons button:disabled { opacity: 0.5; }
+
+/* ---------- the demo's strip across the top ---------- */
+body.demo { padding-top: 32px; }
+#demo-bar { position: fixed; top: 0; left: 0; right: 0; height: 32px; z-index: 30; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 12px; font-size: 13px; background: var(--accent); color: var(--paper); }
+#demo-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#demo-bar button { flex: none; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; padding: 1px 10px; }
+#demo-bar button:hover { background: var(--paper); color: var(--accent); }

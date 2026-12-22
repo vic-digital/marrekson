@@ -1,6 +1,7 @@
 // The project switcher beside the logo: lists the projects, opens one, starts a new one, and edits the
 // open project's settings (its name, the words it uses for Chapter / Book / Series, and its own look).
 import { api, ApiError, type ProjectInfo } from './api';
+import { DEMO, sampleIndex } from './demo';
 import { makeFile, splitFile, slugify } from './frontmatter';
 import { projectRepo, switchProject, ownLook, setOwnLook, DEFAULT_WORDS, W, type Words } from './project';
 import { normalizeSettings, settingsData, SETTINGS_PATH, SETTINGS_NOTE } from './settings';
@@ -49,7 +50,7 @@ function drawPop() {
   pop.replaceChildren(el('div', { className: 'project-pop-h' }, 'Projects'));
   for (const p of list.projects) {
     const b = el('button', { type: 'button', className: `project-item${p.repo === current ? ' on' : ''}`, role: 'menuitem', title: p.repo },
-      el('span', {}, p.repo === current ? '✓ ' : ''), el('strong', {}, p.name), el('small', {}, p.repo));
+      el('span', {}, p.repo === current ? '✓ ' : ''), el('strong', {}, p.name), el('small', {}, DEMO ? (p.repo === list.home ? 'The sample' : 'In this browser') : p.repo));
     b.onclick = () => { if (p.repo !== current) switchProject(p.repo === list!.home ? '' : p.repo); else closePop(); };
     pop.append(b);
   }
@@ -118,36 +119,39 @@ async function openNew() {
   const others = list?.others || [];
   const repoSel = el('select', {});
   for (const r of others) repoSel.append(el('option', { value: r }, r));
-  const nameIn = el('input', { placeholder: 'Movie Kiss', required: true });
-  const start = el('button', { type: 'submit', className: 'primary', disabled: !others.length }, 'Start the project');
+  const nameIn = el('input', { placeholder: 'The name of your book', required: true });
+  const start = el('button', { type: 'submit', className: 'primary', disabled: !DEMO && !others.length }, 'Start the project');
   const cancel = el('button', { type: 'button' }, 'Cancel');
-  const form = el('form', { method: 'dialog' },
+  const nameRow = el('label', { className: 'pd-row' }, el('span', {}, 'Project name'), nameIn);
+  const buttons = el('div', { className: 'pd-buttons' }, cancel, start);
+  const form = DEMO ? el('form', { method: 'dialog' },
+    el('p', {}, 'Start a book of your own. It opens on an empty Chapter 1 and is kept in this browser, on this computer only.'),
+    nameRow, err, buttons) : el('form', { method: 'dialog' },
     el('p', {}, 'Each project lives in its own GitHub repository, so its writing and codex stay apart from every other project.'),
     el('ol', { className: 'pd-steps' },
       el('li', {}, 'On GitHub, create a new empty private repository (no README).'),
       el('li', {}, 'Give the app’s GitHub token access to it (GitHub → Settings → Developer settings → Fine-grained tokens → your token → Repository access).'),
       el('li', {}, 'Pick it below and name the project.')),
     others.length ? el('label', { className: 'pd-row' }, el('span', {}, 'Repository'), repoSel) : el('p', { className: 'quiet' }, 'No free repository yet. Once you’ve made one and given the token access, close this and open it again.'),
-    el('label', { className: 'pd-row' }, el('span', {}, 'Project name'), nameIn),
-    err, el('div', { className: 'pd-buttons' }, cancel, start));
+    nameRow, err, buttons);
   const d = dialog('New project', form);
   cancel.onclick = () => d.close();
   form.onsubmit = async (e) => {
     e.preventDefault();
     const name = nameIn.value.trim();
-    if (!name || !repoSel.value) return;
+    if (!name || (!DEMO && !repoSel.value)) return;
     start.disabled = true;
     start.textContent = 'Starting…';
     try {
-      await api.createProject(repoSel.value, await starterFiles(name));
-      switchProject(repoSel.value);
+      const { repo } = await api.createProject(DEMO ? name : repoSel.value, await starterFiles(name));
+      switchProject(repo);
     } catch (x) { err.textContent = x instanceof ApiError ? x.message : 'Could not start the project.'; start.disabled = false; start.textContent = 'Start the project'; }
   };
 }
 
 /** A new project starts with the app's own codex types and blank entries, and one book with an empty Chapter 1. */
 async function starterFiles(name: string) {
-  const base = await fetch(`/writer-index.json?t=${Date.now()}`).then((r) => r.json() as Promise<WriterIndex>);
+  const base = DEMO ? sampleIndex() : await fetch(`/writer-index.json?t=${Date.now()}`).then((r) => r.json() as Promise<WriterIndex>);
   const book = `books/${slugify(name) || 'book'}`;
   const today = new Date().toISOString().slice(0, 10);
   const files = [

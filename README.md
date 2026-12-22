@@ -74,6 +74,12 @@ Chapter saves from the app are marked `[skip ci]`, so they don't rebuild the sit
 
 A codex entry's `music` field can list Suno song or playlist links. The ♪ player streams them from Suno; nothing is downloaded or stored.
 
+## A demo for others (optional)
+
+The same app can run as a public demo that anyone can try, with no login. It opens on the sample story in `demo/sample/`, and a visitor can also start a book of their own. Everything they write stays in their own browser. "Start over" brings the sample back.
+
+Make a second Cloudflare Pages project from this repository with the build command `npm run build:demo` and the output directory `dist`. It needs no variables, storage or Access rules. Don't give it the GitHub token.
+
 ## Trying it on your own computer
 
 ```

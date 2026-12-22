@@ -1,5 +1,6 @@
 import type { TreeFile, WriterIndex } from './types';
 import { projectHeaders } from './project';
+import { DEMO, DemoError, demoBackend } from './demo';
 
 export interface ProjectInfo { repo: string; name: string }
 
@@ -19,7 +20,7 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-export const api = {
+const server = {
   // Built from the project's files when the app opens; the copy made at build time is the fallback.
   index: () => call<WriterIndex>('/api/index').catch((err) => (projectHeaders()['X-Marrekson-Project'] ? Promise.reject(err) : call<WriterIndex>(`/writer-index.json?t=${Date.now()}`))),
   projects: () => call<{ current: string; home: string; projects: ProjectInfo[]; others: string[] }>('/api/projects'),
@@ -43,3 +44,11 @@ export const api = {
       body: JSON.stringify({ files, message }),
     }),
 };
+
+/** The demo answers the same calls from the visitor's own browser; its errors read like the server's. */
+function fromDemo(): typeof server {
+  return Object.fromEntries(Object.entries(demoBackend).map(([name, fn]) => [name, (...args: unknown[]) =>
+    (fn as (...a: unknown[]) => Promise<unknown>)(...args).catch((err) => { throw err instanceof DemoError ? new ApiError(err.status, err.message) : err; })])) as unknown as typeof server;
+}
+
+export const api: typeof server = DEMO ? fromDemo() : server;

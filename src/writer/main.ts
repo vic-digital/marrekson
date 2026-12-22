@@ -3,6 +3,7 @@ import { mountSwitcher } from './projects-ui';
 import { EditorView } from '@codemirror/view';
 import { EditorSelection, type ChangeSet } from '@codemirror/state';
 import { api, ApiError } from './api';
+import { DEMO, mountDemoBar } from './demo';
 import { store } from './store';
 import { Matcher } from './matcher';
 import { useMatcher, typeLabel, looks, lookClass, lookStyle, LOOKS, PLAIN } from './codex-extension';
@@ -488,6 +489,7 @@ function renderEntry(body: HTMLElement, e: Entry, center = false) {
     }
     body.append(wrap);
   }
+  if (DEMO) return; // the demo has no codex site to open
   if (e.pending) {
     body.append(el('p', { className: 'quiet' }, 'Saved to the codex. Its full page appears on the site after the next update, in about two minutes.'));
   } else {
@@ -3297,6 +3299,7 @@ function paintProjectWords() {
 
 // ---------- boot ----------
 async function boot() {
+  if (DEMO) mountDemoBar();
   overlay = await store.getOverlay();
   try {
     index = await api.index();
