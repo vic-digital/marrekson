@@ -1,6 +1,7 @@
 // Timeline mode: every dated thing in a vertical grid, earliest at the top.
 // The date and the book's leads stay frozen on the left; more columns (any codex entry, or History) are added on the right.
 // Chapters show in their POV column, in the column of every subplot they list, and in the column of every character and place named in the text.
+import { W } from './project';
 import { setBox } from './setbox';
 import { type Book } from './book';
 import { scope, scopeBooks, scopeControl, seriesKey, follow } from './scope';
@@ -127,7 +128,7 @@ export function createTimeline(root: HTMLElement, ctx: TimelineContext) {
       const num = Number(d?.chapter);
       items.push({
         kind: isCard ? 'card' : 'chapter', ref: path, title, when, cols, pov: d?.pov ? keyFor(String(d.pov)) : undefined,
-        badge: `${v.multi && b.abbr ? `${b.abbr} ` : ''}${isCard ? (d?.kind === 'lore' ? 'Lore' : 'Plan') : Number.isFinite(num) ? (num === 0 ? 'Prologue' : `Ch ${num}`) : `#${i + 1}`}`,
+        badge: `${v.multi && b.abbr ? `${b.abbr} ` : ''}${isCard ? (d?.kind === 'lore' ? 'Lore' : 'Plan') : Number.isFinite(num) ? (num === 0 ? 'Prologue' : `${W().ch.charAt(0)}${W().ch.slice(1).toLowerCase()} ${num}`) : `#${i + 1}`}`,
         tip: [ctx.title(path), String(d?.summary || '')].filter(Boolean).join('\n\n'),
       });
     });

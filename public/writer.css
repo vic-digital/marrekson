@@ -1029,3 +1029,27 @@ input.set-box:hover:not(:disabled), textarea.set-box:hover { border-color: var(-
 .note-card .note-text.set-box:hover { border-color: var(--rule); }
 #panel .note-card .note-text.set-box:focus { background: var(--paper); border-color: var(--accent); }
 #panel .note-card .note-text.set-box.just-set { border-color: #2f9e44; }
+/* Project switcher beside the logo */
+.project-btn { border: 1px solid var(--rule); background: transparent; color: var(--ink); border-radius: 8px; padding: 4px 10px; font-size: 13px; max-width: 180px; display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.project-btn:hover { border-color: var(--accent); }
+.project-name { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.project-pop { position: fixed; z-index: 80; min-width: 260px; max-width: 360px; background: var(--panel); color: var(--ink); border: 1px solid var(--rule); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.35); padding: 6px; font-size: 13px; }
+.project-pop-h { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); padding: 6px 8px 4px; }
+.project-pop hr { border: 0; border-top: 1px solid var(--rule); margin: 6px 0; }
+.project-item { display: grid; grid-template-columns: 16px 1fr; column-gap: 4px; width: 100%; text-align: left; border: 0; background: transparent; color: var(--ink); border-radius: 8px; padding: 6px 8px; cursor: pointer; }
+.project-item:hover { background: var(--sel); }
+.project-item small { grid-column: 2; color: var(--muted); font-size: 11px; }
+.project-item.on strong { color: var(--accent); }
+.project-item.link { display: block; color: var(--accent); }
+.project-dialog { width: min(520px, 92vw); background: var(--panel); color: var(--ink); border: 1px solid var(--rule); border-radius: 14px; padding: 20px 22px; }
+.project-dialog::backdrop { background: rgba(0,0,0,0.45); }
+.project-dialog h2 { margin: 0 0 12px; font-size: 18px; }
+.project-dialog h3 { margin: 16px 0 4px; font-size: 14px; }
+.pd-row { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 10px; margin: 6px 0; font-size: 13px; }
+.pd-row input, .pd-row select { border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); color: var(--ink); padding: 5px 8px; font-size: 13px; }
+.pd-steps { font-size: 13px; padding-left: 20px; color: var(--muted); }
+.pd-look { display: block; margin: 14px 0 4px; font-size: 13px; }
+.pd-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.pd-buttons button { border: 1px solid var(--rule); background: transparent; color: var(--ink); border-radius: 8px; padding: 6px 14px; }
+.pd-buttons button.primary { background: var(--accent); border-color: var(--accent); color: var(--paper); font-weight: 600; }
+.pd-buttons button:disabled { opacity: 0.5; }

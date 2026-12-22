@@ -1,4 +1,7 @@
 import type { TreeFile, WriterIndex } from './types';
+import { projectHeaders } from './project';
+
+export interface ProjectInfo { repo: string; name: string }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -7,7 +10,7 @@ export class ApiError extends Error {
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(url, { credentials: 'same-origin', ...init });
+    res = await fetch(url, { credentials: 'same-origin', ...init, headers: { ...projectHeaders(), ...(init?.headers as Record<string, string> | undefined) } });
   } catch {
     throw new ApiError(0, 'You appear to be offline.');
   }
@@ -17,7 +20,11 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  index: () => call<WriterIndex>(`/writer-index.json?t=${Date.now()}`),
+  // Built from the project's files when the app opens; the copy made at build time is the fallback.
+  index: () => call<WriterIndex>('/api/index').catch((err) => (projectHeaders()['X-Marrekson-Project'] ? Promise.reject(err) : call<WriterIndex>(`/writer-index.json?t=${Date.now()}`))),
+  projects: () => call<{ current: string; home: string; projects: ProjectInfo[]; others: string[] }>('/api/projects'),
+  createProject: (repo: string, files: { path: string; content: string }[]) =>
+    call<{ repo: string }>('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repo, files }) }),
   tree: () => call<{ files: TreeFile[] }>('/api/tree'),
   read: (path: string) => call<{ path: string; sha: string; content: string }>(`/api/file?path=${encodeURIComponent(path)}`),
   write: (path: string, content: string, sha?: string) =>

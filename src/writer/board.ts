@@ -2,6 +2,7 @@
 // Chapters count in the chapter numbers; plan cards (possible scenes) and lore cards (off the page) sit between
 // them with labels such as "EC 12A" worked out from where they are. Scraps sit on the right: drag an item there
 // to scrap it, or drag a scrap into any book.
+import { shortTitle } from './project';
 import { setBox } from './setbox';
 import { isPrologue, labels, cardKind, type Book, type Section } from './book';
 import { scope as currentScope, scopeBook, scopeBooks as booksInScope, scopeControl } from './scope';
@@ -90,7 +91,7 @@ export function createBoard(root: HTMLElement, ctx: BoardContext) {
   const cardTitle = (p: string) => {
     const d = ctx.data(p) || {};
     if (isCard(p)) return `${lab.get(p) || ''} ${String(d.title || '').trim() || 'Untitled card'}`.trim();
-    return ctx.title(p).replace(/^Chapter\s+/i, 'CH ');
+    return shortTitle(ctx.title(p));
   };
   const subtitle = (p: string) => String((ctx.data(p) || {}).alt_title || '');
   const scopeBooks = (): Book[] => booksInScope(ctx.books(), ctx.currentBook());

@@ -13,6 +13,17 @@ Your work is plain Markdown files in your own GitHub repository, so nothing is l
 - **Side panel**: Card (a chapter's or card's details), Codex, Scraps (cut text, notes and comments) and Search.
 - **Dates**: type them the way you think: `12 Sep 1911`, `12–15 Sep 1911`, `Spring 1911`, `~1912`. Vague dates still find a place on the timeline.
 
+## Projects
+
+One Marrekson app can hold many projects. Each project is its own GitHub repository, so its writing, codex, timeline, trees and scraps never mix with another project's. The switcher beside the logo lists your projects and opens one.
+
+- **+ New project**: create an empty private repository on GitHub, give the app's GitHub token access to it, then pick it in the app and name the project. The app fills it with the codex types, blank templates and a first book.
+- **Project settings**: the project's name and the words it uses. A screenplay might say Scene and Script; a comic might say Issue, Volume and Universe in place of Chapter, Book and Series.
+- **Kept per project**: everything in its repository, plus this computer's choices for that project (which names are colored, the open book, board size, timeline columns). Pictures go in a folder of their own in the picture storage.
+- **Shared by every project**: your theme, font and text size, Graphics on or off, and the side panel's width. Tick "This project keeps its own look" in Project settings to give a project its own.
+
+A project is any repository with a `marrekson.md` at its root (its settings file). The app's own repository is a project too: it holds the sample.
+
 ## How your files are laid out
 
 | Folder | What it holds |
@@ -23,6 +34,7 @@ Your work is plain Markdown files in your own GitHub repository, so nothing is l
 | `codex/<type>/` | One file per codex entry, such as `codex/characters/anna.md`. |
 | `scrapyard/` | Scraps of cut text, plus `notes/` and `comments/`. |
 | `templates/` | The blank entry for each codex type, and `settings.md` (the codex types and their colors, changed from ⚙ Settings in the app). |
+| `marrekson.md` | The project's name and its words for Chapter, Book and Series (changed from Project settings). |
 
 A book's `story` list in `book.md` is its reading order. Lines written `section: Part One` are section headings. Chapter numbers and titles ("Chapter 3: Anna 2") are rebuilt from that order and each chapter's point of view.
 
@@ -43,13 +55,13 @@ Each entry is a Markdown file. The header between the `---` lines holds the fact
 You need free accounts with **GitHub** and **Cloudflare**. Setup takes about 20 minutes.
 
 1. **Make your repository.** On GitHub, create a new **private** repository from this one (use the template button, or download it and upload it).
-2. **Make a GitHub token** so the app can save your work. Go to GitHub → Settings → Developer settings → Fine-grained tokens → Generate new token. Give it access to your new repository only, with **Contents: Read and write**. Copy the token.
+2. **Make a GitHub token** so the app can save your work. Go to GitHub → Settings → Developer settings → Fine-grained tokens → Generate new token. Under Repository access, choose **Only select repositories** and pick this repository (add each project's repository here later). Under Permissions, give it **Contents: Read and write**. Copy the token.
 3. **Create the Cloudflare Pages project.** In Cloudflare, go to Workers & Pages → Create → Pages → Connect to Git, and pick your repository.
    - Build command: `npm run build`
    - Build output folder: `dist`
 4. **Add the settings.** In the Pages project, open Settings → Variables and secrets and add:
    - `GITHUB_TOKEN` (as a secret): the token from step 2.
-   - `GITHUB_REPO`: `your-github-name/your-repository-name`.
+   - `GITHUB_REPO`: `your-github-name/your-repository-name` (this app's repository; other projects are found by the switcher).
    - `GITHUB_BRANCH` (optional): defaults to `main`.
 5. **Storage for pictures** (optional, but needed for covers, codex images and pictures beside paragraphs). In Cloudflare, go to R2 → Create bucket (any name). Then in the Pages project, open Settings → Bindings → Add → R2 bucket, with the variable name `MEDIA`, and choose that bucket.
 6. **Lock it so only you can get in.** In Cloudflare Zero Trust, go to Access → Applications → Add an application → Self-hosted. Enter your Pages address (such as `your-project.pages.dev`) and add a policy that allows only your email address. The app's save functions refuse any request that didn't come through this sign-in.
@@ -70,4 +82,6 @@ npm run build
 node dev/server.mjs . 4322
 ```
 
-Then open http://localhost:4322/write/. The local server saves straight into the folder you name, with no GitHub or Cloudflare needed.
+Then open http://localhost:4322/write/. The local server saves straight into the folder you name, with no GitHub or Cloudflare needed. Add a third folder (`node dev/server.mjs . 4322 ../projects`) and each folder inside it acts as a repository you can turn into a project.
+
+The codex website at `/` (outside the writing app) is built from this repository's own codex. Other projects' codexes are in the app's CODEX view.

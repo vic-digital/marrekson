@@ -1,7 +1,7 @@
 // Uploads an image to the R2 bucket bound as MEDIA (Pages settings → Bindings → R2 bucket, variable name MEDIA).
 import { json, fail, HttpError } from '../_lib/github.js';
 
-const KEY = /^images\/[a-z0-9-]+\/[a-z0-9-]+\.(jpg|jpeg|png|webp|gif)$/;
+const KEY = /^(projects\/[a-z0-9-]+\/)?images\/[a-z0-9-]+\/[a-z0-9-]+\.(jpg|jpeg|png|webp|gif)$/;
 const TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' };
 
 export async function onRequestPut({ request, env }) {

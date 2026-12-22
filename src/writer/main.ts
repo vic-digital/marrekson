@@ -1,3 +1,5 @@
+import { projectRepo, setWords, W, shortTitle, standaloneLabel, mediaPrefix } from './project'; // first: picks the project and makes saved preferences per project
+import { mountSwitcher } from './projects-ui';
 import { EditorView } from '@codemirror/view';
 import { EditorSelection, type ChangeSet } from '@codemirror/state';
 import { api, ApiError } from './api';
@@ -182,9 +184,9 @@ function paintWords() {
   for (const x of bookDocs.values()) if (x === b || (sk && x.head.text('series') === sk)) series += x === b ? novel : bookWords(x);
   const box = $('words');
   box.replaceChildren(
-    el('span', { title: delta ? `${delta > 0 ? '+' : ''}${delta.toLocaleString()} today` : 'Words in this chapter' }, `${isCardPath(current.path) ? 'Card' : 'Chapter'} ${n.toLocaleString()}${delta ? ` (${delta > 0 ? '+' : ''}${delta.toLocaleString()})` : ''}`),
-    el('span', { title: `Words in ${b?.name || 'this book'}` }, `Novel ${novel.toLocaleString()}`),
-    sk ? el('span', { title: `Words in every book of ${sk}` }, `Series ${series.toLocaleString()}`) : '');
+    el('span', { title: delta ? `${delta > 0 ? '+' : ''}${delta.toLocaleString()} today` : 'Words in this chapter' }, `${isCardPath(current.path) ? 'Card' : W().chapter} ${n.toLocaleString()}${delta ? ` (${delta > 0 ? '+' : ''}${delta.toLocaleString()})` : ''}`),
+    el('span', { title: `Words in ${b?.name || 'this book'}` }, `${W().book} ${novel.toLocaleString()}`),
+    sk ? el('span', { title: `Words in every book of ${sk}` }, `${W().series} ${series.toLocaleString()}`) : '');
 }
 /** The blurb and date beside the chapter title. */
 function paintTitleInfo() {
@@ -1101,7 +1103,7 @@ function renderChapterPane() {
     const sw = el('input', { type: 'checkbox', checked: !isCard });
     sw.onchange = () => { sw.disabled = true; void convertItem(path, sw.checked); };
     const where = isCard ? `${book.abbr} ${labels(book, chapterData).get(path) || ''}` : '';
-    form.append(el('label', { className: 'check counts-switch' }, sw, isCard ? ` Counts as a chapter (now a card: ${where})` : ' Counts as a chapter'));
+    form.append(el('label', { className: 'check counts-switch' }, sw, isCard ? ` Counts as a ${W().chapter.toLowerCase()} (now a card: ${where})` : ` Counts as a ${W().chapter.toLowerCase()}`));
   }
   if (book && isCard) {
     // Which book the card belongs to, and its number there. A number that is taken gets the next letter (12A, 12B…).
@@ -1116,7 +1118,7 @@ function renderChapterPane() {
       const typed = place.value.trim();
       const n = parseInt(typed, 10);
       const last = Math.max(0, ...[...numbering(to, chapterData).values()].map((x) => x.chapter));
-      hint.textContent = !Number.isFinite(n) ? ' Goes at the end, next in line.' : n <= last ? ` Goes right after CH ${n}, as ${n} with the next free letter.` : ' Goes at the end, next in line.';
+      hint.textContent = !Number.isFinite(n) ? ' Goes at the end, next in line.' : n <= last ? ` Goes right after ${W().ch} ${n}, as ${n} with the next free letter.` : ' Goes at the end, next in line.';
       if (to === book && typed === here) hint.textContent = '';
     };
     const stage = () => {
@@ -1129,7 +1131,7 @@ function renderChapterPane() {
     pick.onchange = stage;
     place.addEventListener('input', stage);
     showHint();
-    form.append(el('div', { className: 'row pane-where' }, el('label', {}, 'Book', pick), el('label', {}, 'Number', place)), hint);
+    form.append(el('div', { className: 'row pane-where' }, el('label', {}, W().book, pick), el('label', {}, 'Number', place)), hint);
   }
   if (isCard) {
     text('title', 'Card title', 'A short name for this card');
@@ -1139,7 +1141,7 @@ function renderChapterPane() {
     kind.onchange = () => setMeta('kind', kind.value);
     form.append(el('label', {}, 'Kind', kind));
   }
-  const title = isCard ? null : text('title', 'Chapter title', '', m.get('auto_title') === false ? '(typed by you; clear it to number automatically)' : '(numbered automatically)');
+  const title = isCard ? null : text('title', `${W().chapter} title`, '', m.get('auto_title') === false ? '(typed by you; clear it to number automatically)' : '(numbered automatically)');
   title?.addEventListener('input', () => {
     const t = title.value.trim();
     const auto = book ? numbering(book, chapterData).get(path) : undefined;
@@ -1512,7 +1514,7 @@ async function loadBooks() {
 const seriesName = (folder: string) => {
   const info = index.books?.[folder];
   if (info?.series) return info.series;
-  if (folder.startsWith('books/')) return 'Standalone books';
+  if (folder.startsWith('books/')) return standaloneLabel();
   return '';
 };
 
@@ -1944,11 +1946,11 @@ function scrapItems(book: Book, paths: string[]) {
       const text = current?.path === p ? fullText() : book.info.get(p)?.text;
       if (text == null) throw new Error('Could not read it.');
       const { body, data } = splitFile(text);
-      const label = isCardPath(p) ? `${book.abbr} ${lab.get(p) || ''}`.trim() : chapterTitle(p).replace(/^Chapter\s+/i, 'CH ');
+      const label = isCardPath(p) ? `${book.abbr} ${lab.get(p) || ''}`.trim() : shortTitle(chapterTitle(p));
       const where = book.paths.indexOf(p);
       const prevChapter = book.paths.slice(0, where).reverse().find((x) => !isCardPath(x));
       const fields: Omit<Scrap, 'path' | 'sha'> = {
-        text: body.trim(), from_path: p, from_title: `${label}${isCardPath(p) && data.title ? ` ${String(data.title)}` : ''}${prevChapter ? `, after ${chapterTitle(prevChapter).replace(/^Chapter\s+/i, 'CH ')}` : ''}`,
+        text: body.trim(), from_path: p, from_title: `${label}${isCardPath(p) && data.title ? ` ${String(data.title)}` : ''}${prevChapter ? `, after ${shortTitle(chapterTitle(prevChapter))}` : ''}`,
         code: '', book: book.name || book.folder, before: '', after: '', created: new Date().toISOString().slice(0, 19), updated: '', offset: 0, note: '',
         item: { ...data, was: isCardPath(p) ? 'card' : 'chapter' },
       };
@@ -2022,7 +2024,7 @@ function addChapterAfter(book: Book, after: string | null) {
     await saveNow();
     const prev = after ? chapterData(after) : undefined;
     const at = after ? book.paths.indexOf(after) + 1 : book.story.length;
-    const tempTitle = `Chapter ${at + 1}`;
+    const tempTitle = `${W().chapter} ${at + 1}`;
     const path = uniquePath(book, 'chapters', `new-chapter-${Date.now().toString(36).slice(-4)}`);
     const fields: Record<string, unknown> = { chapter: 0, title: tempTitle, pov: '', dates: String(prev?.dates || ''), status: 'draft', created: today(), updated: today() };
     const content = makeFile(fields, '');
@@ -2044,7 +2046,7 @@ function addChapterAfter(book: Book, after: string | null) {
 const isCardPath = (p: string) => p.includes('/cards/');
 /** "CH 12: Anna 3" for a chapter, "12A Title" for a card. */
 function itemLabel(book: Book, path: string, lab = labels(book, chapterData)) {
-  if (!isCardPath(path)) return chapterTitle(path).replace(/^Chapter\s+/i, 'CH ');
+  if (!isCardPath(path)) return shortTitle(chapterTitle(path));
   const d = chapterData(path);
   return `${lab.get(path) || ''} ${String(d?.title || '').trim() || 'Untitled card'}`.trim();
 }
@@ -2094,7 +2096,7 @@ function convertItem(path: string, toChapter: boolean) {
     for (const [k, v] of Object.entries(data)) if (!['type', 'kind', 'chapter', 'title', 'auto_title', 'status'].includes(k)) keep[k] = v;
     let fields: Record<string, unknown>;
     if (toChapter) {
-      fields = { chapter: 0, title: 'Chapter', ...keep, status: 'draft' };
+      fields = { chapter: 0, title: W().chapter, ...keep, status: 'draft' };
       if (!fields.alt_title && data.title) fields.alt_title = String(data.title);
     } else {
       const name = String(data.alt_title || '') || chapterTitle(path).replace(/^Chapter\s+\d+:?\s*/i, '');
@@ -2540,7 +2542,7 @@ async function uploadImageAs(file: File, folder: string, name: string, longSide 
     ext = keepPng ? 'png' : 'jpg';
     blob = await new Promise<Blob>((ok, bad) => canvas.toBlob((b) => (b ? ok(b) : bad(new Error('resize failed'))), keepPng ? 'image/png' : 'image/jpeg', 0.86));
   }
-  const key = `images/${slugify(folder) || 'misc'}/${slugify(name) || 'image'}-${Date.now().toString(36)}.${ext}`;
+  const key = `${mediaPrefix}images/${slugify(folder) || 'misc'}/${slugify(name) || 'image'}-${Date.now().toString(36)}.${ext}`;
   await api.media(key, blob);
   return key;
 }
@@ -3069,7 +3071,7 @@ function startComment() {
   if (!quote) return;
   const { before, after } = contextAround(doc, sel.from - range.from, sel.to - range.from);
   const b = bookOf(current.path);
-  const series = b?.head.text('series') || (b?.folder.startsWith('books/') ? 'Standalone books' : '');
+  const series = b?.head.text('series') || (b?.folder.startsWith('books/') ? standaloneLabel() : '');
   const now = new Date().toISOString().slice(0, 19);
   pendingComment = { kind: 'comment', created: now, updated: '', tags: [], quote, before, after: after.replace(/^\s+/, ''), from_path: current.path, from_title: chapterTitle(current.path), book: b?.name || '', series, offset: sel.from - range.from };
   fmtBar.hidden = true;
@@ -3260,6 +3262,15 @@ async function sendToScrapyard() {
   if (panelTab === 'scraps') renderScraps();
 }
 
+// ---------- the project's own words on fixed labels ----------
+function paintProjectWords() {
+  $('view-chapter').textContent = W().chapter;
+  $('view-book').textContent = W().book;
+  $('view-chapter').title = `One ${W().chapter.toLowerCase()} at a time`;
+  $('view-book').title = `Scroll through the whole ${W().book.toLowerCase()}`;
+  if (index.project?.name) document.title = `${index.project.name} · Marrekson`;
+}
+
 // ---------- boot ----------
 async function boot() {
   overlay = await store.getOverlay();
@@ -3268,6 +3279,9 @@ async function boot() {
   } catch {
     banner('Could not load the codex index. Names will not be colored until it loads.');
   }
+  setWords(index.project?.words);
+  paintProjectWords();
+  mountSwitcher($('brand'), index.project?.name || (projectRepo ? projectRepo.split('/')[1] : 'Sample project'));
   if (index.settings) setSettings(normalizeSettings(index.settings));
   rebuildCodex();
   void loadSettingsFile();

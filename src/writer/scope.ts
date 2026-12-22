@@ -1,12 +1,13 @@
 // Which books Write and Plan show: one Book, or one Series (books that belong to no series count as one group).
 // The choice is shared by the chapter list, the board and the timeline, and remembered between visits.
+import { W, standaloneLabel } from './project';
 import type { Book } from './book';
 
 export type Scope = 'book' | 'series';
 
 const STANDALONE = '~standalone';
 export const seriesKey = (b: Book) => b.head.text('series') || (b.folder.startsWith('books/') ? STANDALONE : b.folder);
-export const seriesLabel = (key: string) => (key === STANDALONE ? 'Standalone books' : key);
+export const seriesLabel = (key: string) => (key === STANDALONE ? standaloneLabel() : key);
 
 const state = {
   scope: (localStorage.getItem('board-scope') === 'series' ? 'series' : 'book') as Scope,
@@ -67,14 +68,14 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string,
 export function scopeControl(books: Book[], open?: Book) {
   const wrap = el('div', { className: 'scope-control' });
   const seg = el('div', { className: 'seg', role: 'group', 'aria-label': 'Show' });
-  for (const [v, label, title] of [['book', 'Book', 'One book'], ['series', 'Series', 'Every book in one series']] as const) {
+  for (const [v, label, title] of [['book', W().book, `One ${W().book.toLowerCase()}`], ['series', W().series, `Every ${W().book.toLowerCase()} in one ${W().series.toLowerCase()}`]] as const) {
     const bt = el('button', { type: 'button', 'aria-pressed': String(state.scope === v), title }, label);
     bt.onclick = () => setScope(v);
     seg.append(bt);
   }
   wrap.append(seg);
   if (state.scope === 'book') {
-    const pick = el('select', { className: 'scope-pick', title: 'Which book' });
+    const pick = el('select', { className: 'scope-pick', title: `Which ${W().book.toLowerCase()}` });
     let group: HTMLOptGroupElement | null = null;
     let label = '';
     for (const b of books) {
@@ -87,7 +88,7 @@ export function scopeControl(books: Book[], open?: Book) {
     pick.onchange = () => pickBook(pick.value);
     wrap.append(pick);
   } else {
-    const pick = el('select', { className: 'scope-pick', title: 'Which series' });
+    const pick = el('select', { className: 'scope-pick', title: `Which ${W().series.toLowerCase()}` });
     const keys = [...new Set(books.map(seriesKey))];
     for (const k of keys) pick.append(el('option', { value: k }, seriesLabel(k)));
     pick.value = scopeSeries(books, open);

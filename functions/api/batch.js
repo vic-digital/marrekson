@@ -13,7 +13,7 @@ export async function onRequestPost({ request, env }) {
     }
     if (total > 5_000_000) throw new HttpError(413, 'That is too much to save at once.');
     const message = `${String(body.message || 'Update the book').slice(0, 200)} from the writing app${files.every((f) => !/^(codex|templates)\//.test(f.path)) ? ' [skip ci]' : ''}`;
-    return json(await writeBatch(config(env), files, message));
+    return json(await writeBatch(config(env, request), files, message));
   } catch (err) {
     return fail(err);
   }

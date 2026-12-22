@@ -2,6 +2,8 @@
 
 This is a Marrekson repository: a novelist's manuscript and codex, plus the writing app that edits them. The layout and the entry format are in README.md.
 
+- Projects (`src/writer/project.ts`, `src/writer/projects-ui.ts`, `functions/api/projects.js`): each project is its own repository with `marrekson.md` at its root (`name`, `words` for chapter / book / series). The app sends `X-Marrekson-Project: owner/name`; without it the functions use `GITHUB_REPO`. `project.ts` loads first and prefixes this browser's saved preferences per project, except the comfort settings (theme, font, Graphics, panel width) unless the project keeps its own look. Pictures go under `projects/<owner-name>/images/…`. Use `W()` and `shortTitle()` for the words Chapter / CH / Book / Series in the interface.
+- The index of codex entries, chapter titles and books is built by `src/lib/vault-core.mjs`: from disk at build time (`vault.mjs`) and from the project's GitHub tarball at `/api/index` when the app opens.
 - Header field names come from `templates/`. Keep them consistent, because the app and the codex site read them.
 - Codex types and their order come from `templates/settings.md` (shared logic in `src/lib/codex-settings.mjs`). Read types from there, not from a hard-coded list.
 - Don't change the wording of chapter text in `series/*/*/chapters/` or `books/*/chapters/` unless the writer asks. Header-only edits are fine.

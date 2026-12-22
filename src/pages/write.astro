@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" href="/brand/marrekson-icon.png" />
     <link rel="apple-touch-icon" href="/brand/marrekson-apple-touch.png" />
     <link rel="stylesheet" href="/writer.css" />
-    <script is:inline>{ const t = localStorage.getItem('writer-theme') || 'dark'; document.documentElement.dataset.theme = t === 'teal' ? 'dark' : t; if (t === 'teal') document.documentElement.dataset.chrome = 'teal'; }</script>
+    <script is:inline>{ const pr = localStorage.getItem('marrekson-project') || ''; const own = pr && localStorage.getItem('project-own-look:' + pr) === 'on'; const t = localStorage.getItem(own ? 'p:' + pr + ':writer-theme' : 'writer-theme') || 'dark'; document.documentElement.dataset.theme = t === 'teal' ? 'dark' : t; if (t === 'teal') document.documentElement.dataset.chrome = 'teal'; }</script>
   </head>
   <body>
     <header id="bar">

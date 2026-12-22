@@ -1,5 +1,6 @@
 // Local test server for the writing app: serves dist/ and fakes /api against a folder.
-// Usage: node dev/server.mjs <vault-folder> [port]
+// Usage: node dev/server.mjs <vault-folder> [port] [projects-folder]
+// Each folder inside projects-folder acts as the repository "local/<folder>" (a project when it has marrekson.md).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,8 +8,14 @@ import crypto from 'node:crypto';
 
 const VAULT = path.resolve(process.argv[2] || '.');
 const PORT = Number(process.argv[3] || 4322);
+const PROJECTS = process.argv[4] ? path.resolve(process.argv[4]) : '';
 const DIST = path.resolve('dist');
-const ALLOWED = /^(codex|series|books|templates|scrapyard)\/[A-Za-z0-9._\- /]+\.md$/;
+const ALLOWED = /^((codex|series|books|templates|scrapyard)\/[A-Za-z0-9._\- /]+\.md|marrekson\.md)$/;
+const HOME = 'local/home';
+const { indexFromDisk } = await import(new URL('../src/lib/vault.mjs', import.meta.url));
+const { splitFrontmatter } = await import(new URL('../src/lib/vault-core.mjs', import.meta.url));
+const repoDir = (repo) => (!repo || repo === HOME ? VAULT : PROJECTS && /^local\/[\w.-]+$/.test(repo) ? path.join(PROJECTS, repo.slice(6)) : '');
+const MEDIA_KEY = /^(projects\/[a-z0-9-]+\/)?images\/[a-z0-9-]+\/[a-z0-9-]+\.(jpg|jpeg|png|webp|gif)$/;
 const sha = (s) => crypto.createHash('sha1').update(s).digest('hex');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
 
@@ -23,6 +30,25 @@ const send = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'a
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  const VAULT = repoDir(req.headers['x-marrekson-project'] || '');
+  if (url.pathname.startsWith('/api/') && (!VAULT || !fs.existsSync(VAULT))) return send(res, 404, { error: 'The app cannot reach that repository.' });
+  if (url.pathname === '/api/index') return send(res, 200, indexFromDisk(VAULT));
+  if (url.pathname === '/api/projects' && req.method === 'GET') {
+    const dirs = PROJECTS && fs.existsSync(PROJECTS) ? fs.readdirSync(PROJECTS, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => `local/${d.name}`) : [];
+    const nameOf = (repo) => { const f = path.join(repoDir(repo), 'marrekson.md'); return fs.existsSync(f) ? String(splitFrontmatter(fs.readFileSync(f, 'utf8')).data.name || repo.slice(6)) : null; };
+    const projects = [{ repo: HOME, name: nameOf(HOME) || 'home' }, ...dirs.filter(nameOf).map((repo) => ({ repo, name: nameOf(repo) }))];
+    return send(res, 200, { current: req.headers['x-marrekson-project'] || HOME, home: HOME, projects, others: dirs.filter((d) => !nameOf(d)) });
+  }
+  if (url.pathname === '/api/projects' && req.method === 'POST') {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const { repo, files } = JSON.parse(raw);
+    const dir = repoDir(repo);
+    if (!dir || !fs.existsSync(dir)) return send(res, 404, { error: 'The app cannot reach that repository.' });
+    if (fs.existsSync(path.join(dir, 'marrekson.md'))) return send(res, 409, { error: 'That repository is already a Marrekson project.' });
+    for (const f of files) { if (!ALLOWED.test(f.path)) return send(res, 400, { error: 'bad path' }); fs.mkdirSync(path.dirname(path.join(dir, f.path)), { recursive: true }); fs.writeFileSync(path.join(dir, f.path), f.content); }
+    return send(res, 200, { repo });
+  }
   if (url.pathname === '/api/tree') {
     const files = walk(VAULT).map((f) => path.relative(VAULT, f).replace(/\\/g, '/')).filter((p) => ALLOWED.test(p))
       .map((p) => { const c = fs.readFileSync(path.join(VAULT, p), 'utf8'); return { path: p, sha: sha(c), size: c.length }; });
@@ -71,8 +97,9 @@ http.createServer(async (req, res) => {
     return send(res, 200, { files: out });
   }
   if (url.pathname === '/api/media' && req.method === 'PUT') {
+    const VAULT = repoDir(HOME); // one picture store for every project, like the R2 bucket
     const key = url.searchParams.get('key') || '';
-    if (!/^images\/[a-z0-9-]+\/[a-z0-9-]+\.(jpg|jpeg|png|webp|gif)$/.test(key)) return send(res, 400, { error: 'bad key' });
+    if (!MEDIA_KEY.test(key)) return send(res, 400, { error: 'bad key' });
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const f = path.join(VAULT, '_media', key);
@@ -87,6 +114,7 @@ http.createServer(async (req, res) => {
     return send(res, 200, { name: /playlist/.test(link) ? 'Test playlist' : '', tracks: ids.map((id, i) => ({ id, title: `Song ${i + 1} (${id})`, image: '' })) });
   }
   if (url.pathname.startsWith('/media/')) {
+    const VAULT = repoDir(HOME);
     const f = path.join(VAULT, '_media', decodeURIComponent(url.pathname.slice(7)));
     if (!f.startsWith(path.join(VAULT, '_media')) || !fs.existsSync(f)) { res.writeHead(404); return res.end('not found'); }
     res.writeHead(200, { 'Content-Type': f.endsWith('.png') ? 'image/png' : f.endsWith('.mp3') ? 'audio/mpeg' : 'image/jpeg' });
@@ -97,4 +125,4 @@ http.createServer(async (req, res) => {
   if (!p.startsWith(DIST) || !fs.existsSync(p)) { res.writeHead(404); return res.end('not found'); }
   res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream' });
   fs.createReadStream(p).pipe(res);
-}).listen(PORT, () => console.log(`writer test server on http://localhost:${PORT}, vault ${VAULT}`));
+}).listen(PORT, () => console.log(`writer test server on http://localhost:${PORT}, vault ${VAULT}${PROJECTS ? `, projects in ${PROJECTS}` : ''}`));

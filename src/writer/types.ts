@@ -38,6 +38,8 @@ export interface Entry {
 
 export interface WriterIndex {
   builtAt: string;
+  /** From the project's marrekson.md. */
+  project?: { name: string; words: Record<string, unknown> };
   entries: Entry[];
   chapterTitles: Record<string, string>;
   bookNames: Record<string, string>;

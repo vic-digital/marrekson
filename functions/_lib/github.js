@@ -1,10 +1,12 @@
 // Small GitHub REST client for the writing app. Runs inside Cloudflare Pages Functions.
-// Needs two settings in Cloudflare: GITHUB_TOKEN (secret) and GITHUB_REPO ("owner/name").
+// Needs two settings in Cloudflare: GITHUB_TOKEN (secret) and GITHUB_REPO ("owner/name", the app's own
+// repository). Each project is its own repository; the app names it in the X-Marrekson-Project header.
 
 const API = 'https://api.github.com';
 
-// Only Markdown files inside the vault folders the app works with.
-const ALLOWED = /^(codex|series|books|templates|scrapyard)\/[A-Za-z0-9._\- /]+\.md$/;
+// Only Markdown files inside the vault folders the app works with, and the project's own marrekson.md.
+const ALLOWED = /^((codex|series|books|templates|scrapyard)\/[A-Za-z0-9._\- /]+\.md|marrekson\.md)$/;
+const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 
 export function isAllowedPath(path) {
   return typeof path === 'string' && ALLOWED.test(path) && !path.split('/').some((p) => p === '..' || p === '.' || p === '');
@@ -13,7 +15,7 @@ export function isAllowedPath(path) {
 // Changes to the manuscript and plans skip the site rebuild; codex changes rebuild it.
 export function commitMessage(path, created) {
   const verb = created ? 'Add' : 'Update';
-  const skip = path.startsWith('codex/') || path.startsWith('templates/') ? '' : ' [skip ci]';
+  const skip = path.startsWith('codex/') || path.startsWith('templates/') || path === 'marrekson.md' ? '' : ' [skip ci]';
   return `${verb} ${path} from the writing app${skip}`;
 }
 
@@ -31,9 +33,12 @@ export function decodeBase64(b64) {
   return new TextDecoder().decode(bytes);
 }
 
-export function config(env) {
+/** The repository for this request: the project the app names, else the app's own (GITHUB_REPO). */
+export function config(env, request) {
   const token = env.GITHUB_TOKEN;
-  const repo = env.GITHUB_REPO;
+  const asked = request?.headers.get('X-Marrekson-Project') || '';
+  if (asked && !REPO.test(asked)) throw new HttpError(400, 'That project name is not valid.');
+  const repo = asked || env.GITHUB_REPO;
   const branch = env.GITHUB_BRANCH || 'main';
   if (!token || !repo) throw new HttpError(500, 'The writing app is not connected to GitHub yet (GITHUB_TOKEN and GITHUB_REPO are missing).');
   return { token, repo, branch };
@@ -43,7 +48,7 @@ export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-async function gh(cfg, method, url, body) {
+export async function gh(cfg, method, url, body) {
   const res = await fetch(`${API}${url}`, {
     method,
     headers: {
@@ -56,13 +61,16 @@ async function gh(cfg, method, url, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  // A brand-new, empty repository has no files yet: list it as empty rather than failing.
+  if (res.status === 409 && /empty/i.test(String(data.message || ''))) return { status: 404, data, empty: true };
   return { status: res.status, data };
 }
 
 const encodePath = (p) => p.split('/').map(encodeURIComponent).join('/');
 
 export async function listTree(cfg) {
-  const { status, data } = await gh(cfg, 'GET', `/repos/${cfg.repo}/git/trees/${encodeURIComponent(cfg.branch)}?recursive=1`);
+  const { status, data, empty } = await gh(cfg, 'GET', `/repos/${cfg.repo}/git/trees/${encodeURIComponent(cfg.branch)}?recursive=1`);
+  if (empty) return [];
   if (status !== 200) throw new HttpError(502, `GitHub could not list the files (${status}).`);
   return (data.tree || [])
     .filter((t) => t.type === 'blob' && isAllowedPath(t.path))

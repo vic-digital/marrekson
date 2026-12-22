@@ -1,5 +1,6 @@
 // A book's story order and the chapter details that depend on it (numbers, titles).
 // The order lives in the book's book.md as a `story` list, so moving a chapter is a one-line change.
+import { W, standaloneLabel } from './project';
 import { api } from './api';
 import { Header, splitFile } from './frontmatter';
 import type { TreeFile } from './types';
@@ -150,7 +151,7 @@ export function fillBookPicker(select: HTMLSelectElement, books: Book[]) {
   let label = '';
   for (const b of books) {
     const series = b.head.text('series');
-    const g = series || (b.folder.startsWith('books/') ? 'Standalone books' : 'Other');
+    const g = series || (b.folder.startsWith('books/') ? standaloneLabel() : 'Other');
     if (g !== label || !group) { label = g; group = document.createElement('optgroup'); group.label = g; select.append(group); }
     const opt = document.createElement('option');
     opt.value = b.folder;
@@ -179,7 +180,7 @@ export function numbering(book: Book, data: (path: string) => Record<string, unk
     const k = pov ? (counts.get(pov) || 0) + 1 : 0;
     if (pov) counts.set(pov, k);
     const auto = d.auto_title !== false;
-    const title = auto ? (pov ? `Chapter ${n}: ${pov} ${k}` : `Chapter ${n}`) : String(d.title || `Chapter ${n}`);
+    const title = auto ? (pov ? `${W().chapter} ${n}: ${pov} ${k}` : `${W().chapter} ${n}`) : String(d.title || `${W().chapter} ${n}`);
     out.set(path, { chapter: n, title });
   }
   return out;
@@ -210,7 +211,7 @@ export function labels(book: Book, data: (path: string) => Record<string, unknow
       last = n?.chapter ?? last;
       max = Math.max(max, last);
       letter = 0;
-      out.set(p, d && isPrologue(d) ? 'Prologue' : `CH ${last}`);
+      out.set(p, d && isPrologue(d) ? 'Prologue' : `${W().ch} ${last}`);
     } else if (i > lastChapterAt) {
       tail += 1;
       out.set(p, String(max + tail));
