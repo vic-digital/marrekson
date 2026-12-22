@@ -145,14 +145,17 @@ async function openNew() {
   };
 }
 
-/** A new project starts with the app's own codex types and blank entries, and one empty book. */
+/** A new project starts with the app's own codex types and blank entries, and one book with an empty Chapter 1. */
 async function starterFiles(name: string) {
   const base = await fetch(`/writer-index.json?t=${Date.now()}`).then((r) => r.json() as Promise<WriterIndex>);
+  const book = `books/${slugify(name) || 'book'}`;
+  const today = new Date().toISOString().slice(0, 10);
   const files = [
     { path: 'marrekson.md', content: makeFile({ type: 'project', name, words: {} }, '\n# Project settings\n\nThe writing app changes this file from Project settings in the project menu.\n') },
     { path: SETTINGS_PATH, content: makeFile(settingsData(normalizeSettings(base.settings || {})), SETTINGS_NOTE) },
     ...Object.entries(base.templates || {}).map(([t, content]) => ({ path: `templates/${t}.md`, content })),
-    { path: `books/${slugify(name) || 'book'}/book.md`, content: makeFile({ type: 'book', name, author: '', abbr: name.replace(/[^A-Za-z ]/g, '').split(/\s+/).map((x) => x[0] || '').join('').slice(0, 3).toUpperCase(), story: [] }, '\n## Premise\n\n## Notes\n') },
+    { path: `${book}/book.md`, content: makeFile({ type: 'book', name, author: '', abbr: name.replace(/[^A-Za-z ]/g, '').split(/\s+/).map((x) => x[0] || '').join('').slice(0, 3).toUpperCase(), story: ['chapters/01-chapter-1.md'] }, '\n## Premise\n\n## Notes\n') },
+    { path: `${book}/chapters/01-chapter-1.md`, content: makeFile({ chapter: 1, title: 'Chapter 1', created: today }, '\n') },
   ];
   return files;
 }
