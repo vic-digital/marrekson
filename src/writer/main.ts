@@ -2088,7 +2088,7 @@ function itemLabel(book: Book, path: string, lab = labels(book, chapterData)) {
 // Adds a plan card at a spot in the story (after a chapter, at the start of a section, or at the end) and opens it.
 // `same`: starts with the point of view and date of the item before it, to carry straight on with that character.
 // `follows`: added with "after this one", so it takes the next letter (2A, 2B) even past the last chapter.
-async function addCard(book: Book, index: number, opts: { section?: Section; open?: boolean; kind?: 'plan' | 'lore'; follows?: boolean; same?: boolean } = {}) {
+async function addCard(book: Book, index: number, opts: { section?: Section; open?: boolean; kind?: 'plan' | 'lore'; follows?: boolean; same?: boolean; dates?: string } = {}) {
   // Unsaved panel changes come first, since they may hold the point of view to copy. This must happen before
   // the book task: saving them can start a book task of its own, which would wait for this one forever.
   const before = book.paths[index - 1];
@@ -2100,7 +2100,7 @@ async function addCard(book: Book, index: number, opts: { section?: Section; ope
     const prevPath = book.paths[at - 1];
     const prev = prevPath ? chapterData(prevPath) : undefined;
     const path = uniquePath(book, 'cards', `card-${Date.now().toString(36).slice(-5)}`);
-    const content = makeFile({ type: 'card', kind: opts.kind || 'plan', title: '', alt_title: '', pov: opts.same ? String(prev?.pov || '') : '', dates: String(prev?.dates || ''), ...(opts.same && prev?.end_date ? { end_date: String(prev.end_date) } : {}), status: 'idea', summary: '', created: today(), updated: today(), ...(opts.follows ? { follows: true } : {}) }, '');
+    const content = makeFile({ type: 'card', kind: opts.kind || 'plan', title: '', alt_title: '', pov: opts.same ? String(prev?.pov || '') : '', dates: opts.dates ?? String(prev?.dates || ''), ...(opts.same && prev?.end_date ? { end_date: String(prev.end_date) } : {}), status: 'idea', summary: '', created: today(), updated: today(), ...(opts.follows ? { follows: true } : {}) }, '');
     const sec = opts.section;
     const headerAt = sec ? (sec.before === null ? book.story.length : book.story.indexOf(sec.before)) : -1;
     book.story.splice(at, 0, book.rel(path));
@@ -3460,7 +3460,8 @@ const timeline: Timeline = createTimeline($('timeline'), {
   applyOrder,
   runTask: runBookTask,
   openChapter: (path) => { setMode('write'); void openFile(path); },
-  openCard: (path) => { setMode('board'); board.show(bookOf(path)?.folder); },
+  openCard: (path) => { void openFile(path).then(() => { setTab('chapter'); setPanel(true); }); },
+  addCard: (book, index, opts) => addCard(book, index, opts),
   openEntry: (id) => showEntry(id),
 });
 

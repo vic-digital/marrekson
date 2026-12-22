@@ -111,3 +111,10 @@ export function whenOf(text: unknown, endText?: unknown): When | null {
   const e = endText ? parseWhen(endText) : null;
   return e ? { ...w, end: Math.max(w.start, e.rough ? e.start : e.end) } : w;
 }
+
+/** The sort key of the day after. */
+export function nextDay(k: number): number {
+  const y = Math.floor(k / 10000), m = Math.floor(k / 100) % 100, d = k % 100;
+  if (d < new Date(Date.UTC(y, m, 0)).getUTCDate()) return k + 1;
+  return m === 12 ? key(y + 1, 1, 1) : key(y, m + 1, 1);
+}
