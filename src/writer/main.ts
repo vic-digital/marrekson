@@ -31,6 +31,7 @@ import { createTimeline, type Timeline } from './timeline';
 import { createFamily, type Family } from './family';
 import { createGrid, type Grid } from './grid';
 import { createPlayer, withMusic } from './music';
+import { sceneBreaks } from './scenes';
 import { createNovelStrip, sceneStarts, type Scene, type StripChapter } from './novel-strip';
 import { folderRank, folderOrder, ROLES, roleOf, resolveRef, primaries, isSecondary, isUnderRole, ownerOf, plotlineCharacters, withInheritedLook, povColor, lensList, lensOf, loadLenses, saveLenses } from './groups';
 import type { Entry, TreeFile, WriterIndex } from './types';
@@ -1653,16 +1654,28 @@ function stripChapters(): StripChapter[] {
     return { ...base, words: Math.round((tree.find((f) => f.path === path)?.size || 0) / 6), counted: false, length: 0, scenes: [] };
   });
 }
+/** Goes to the scene that starts at `offset`: its heading near the top, with the end of the scene before it still in sight. */
+function showScene(path: string, offset: number) {
+  const r = rangeOf(path);
+  const at = Math.min(r.from + offset, r.to);
+  const brk = sceneBreaks(textOf(path)).findLast((b) => b.to < offset);
+  // Read from the styles: a chapter opened just now has not been measured yet.
+  const lineHeight = parseFloat(getComputedStyle(view.contentDOM).lineHeight) || 33;
+  const above = Math.min(lineHeight * 4.4, view.scrollDOM.clientHeight / 4);
+  view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(brk ? r.from + brk.from : at, { y: 'start', yMargin: above }) });
+  followCursor();
+  view.focus();
+}
 const novelStrip = createNovelStrip($('editor'), view, {
   chapters: stripChapters,
   current: () => current?.path || '',
   go: (path, offset) => void (async () => {
     await openFile(path);
     if (current?.path !== path) return;
-    if (wholeBook) { jumpTo(path, offset, 0, 'start'); return; }
-    const at = Math.min(offset, view.state.doc.length);
-    if (at) view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 40 }) });
-    else { view.dispatch({ selection: { anchor: 0 } }); view.scrollDOM.scrollTop = 0; }
+    if (offset) { showScene(path, offset); return; }
+    if (wholeBook) { jumpTo(path); return; }
+    view.dispatch({ selection: { anchor: 0 } });
+    view.scrollDOM.scrollTop = 0;
     view.focus();
   })(),
 });
@@ -2468,12 +2481,12 @@ function followCursor() {
   afterChapterSwitch(true);
 }
 
-function jumpTo(path: string, offset = 0, length = 0, y: 'center' | 'start' = 'center') {
+function jumpTo(path: string, offset = 0, length = 0) {
   const r = rangeOf(path);
   const at = Math.min(r.from + offset, r.to);
   view.dispatch({
     selection: length ? { anchor: at, head: Math.min(at + length, r.to) } : { anchor: at },
-    effects: EditorView.scrollIntoView(offset ? at : headPos(path), { y: offset ? y : 'start', yMargin: offset && y === 'start' ? 40 : 10 }),
+    effects: EditorView.scrollIntoView(offset ? at : headPos(path), { y: offset ? 'center' : 'start', yMargin: 10 }),
   });
   followCursor();
   view.focus();
