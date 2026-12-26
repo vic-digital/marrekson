@@ -19,6 +19,7 @@ import { searchPattern, runSearch, replaceEdits, applyEdits, reverseEdits, fitRe
 import { anchorAt, findAnchors } from './para-anchor';
 import { findMarks, setFind } from './find-marks';
 import { paraImagesExtension, setParaImages, layoutPictures, picturePositions, anchorHere, currentAnchors, type ParaImage } from './para-images';
+import { sceneBreaksExtension, sceneGhost } from './scene-breaks';
 import { chapterHeadExtension, setHead, setHeadHooks, HEAD_WIDTH, type HeadPicture } from './chapter-head';
 import { setBox } from './setbox';
 import { commentMarksExtension, setCommentMarks, type CommentMark } from './comment-marks';
@@ -95,6 +96,14 @@ extensions.push(paraImagesExtension({
 }, () => current?.path || ''));
 setHeadHooks({ url: (key) => `${MEDIA}/${key}`, pick: (path) => pickHeadPicture(path), remove: (path) => setHeadPicture(path, null), resize: (path, width) => setHeadPicture(path, undefined, width), word: () => W().chapter });
 extensions.push(chapterHeadExtension);
+extensions.push(sceneBreaksExtension({
+  single: () => current?.path || '',
+  chapter: (path) => {
+    const book = bookOf(path);
+    const n = book && numbering(book, chapterData).get(path)?.chapter;
+    return n ? `${W().chapter} ${n}` : chapterTitle(path);
+  },
+}));
 extensions.push(commentMarksExtension((id) => openComment(id)));
 extensions.push(manuscriptExtension(() => setStatus('Chapter headings can’t be changed here. Edit inside a chapter.', 'warn')));
 const view = new EditorView({ state: newState('', extensions), parent: $('editor') });
@@ -2638,6 +2647,7 @@ $('editor').addEventListener('mouseleave', (e) => { if (e.relatedTarget !== para
 paraGhost.addEventListener('mouseleave', () => { paraGhost.hidden = true; });
 paraGhost.onclick = () => { if (ghostAt) pickParaImage(ghostAt); paraGhost.hidden = true; };
 view.scrollDOM.addEventListener('scroll', () => { paraGhost.hidden = true; });
+sceneGhost(view, $('editor'), () => mode === 'write' && !!current && !isCardPath(current.path));
 
 // ---------- images ----------
 // Shrinks a picture to at most 1200 pixels on its long side before it goes to storage.

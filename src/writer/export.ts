@@ -5,6 +5,7 @@ import { marked, type Token, type Tokens } from 'marked';
 import { zipSync, strToU8 } from 'fflate';
 import { splitFile } from './frontmatter';
 import { findAnchors } from './para-anchor';
+import { plainBreaks } from './scenes';
 
 /** A picture ready to put in a file. */
 export interface Picture { name: string; type: string; data: Uint8Array; w: number; h: number }
@@ -19,7 +20,8 @@ type Block = { kind: 'p' | 'h' | 'quote'; runs: Run[] } | { kind: 'break' } | { 
 export function chapterFrom(text: string, fallbackTitle: string): ExportChapter {
   const { body, data } = splitFile(text);
   const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim() : fallbackTitle;
-  return { title, body };
+  // A scene's name is only for the writer; the reader gets the plain break.
+  return { title, body: plainBreaks(body) };
 }
 
 // ---------- pictures ----------

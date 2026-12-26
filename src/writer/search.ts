@@ -1,4 +1,6 @@
 // Manuscript search: every match in the book's chapters, with a little text on each side.
+import { blankSceneNames } from './scenes';
+
 export interface SearchSource { path: string; title: string; text: string }
 export interface SearchHit { path: string; title: string; from: number; to: number; before: string; match: string; after: string }
 
@@ -17,7 +19,8 @@ const tidy = (s: string) => s.replace(/\\([[\]*_])/g, '$1').replace(/\s+/g, ' ')
 export function runSearch(sources: SearchSource[], re: RegExp, limit = 1000) {
   const hits: SearchHit[] = [];
   let total = 0;
-  for (const src of sources) {
+  for (const source of sources) {
+    const src = { ...source, text: blankSceneNames(source.text) };
     re.lastIndex = 0;
     for (const m of src.text.matchAll(re)) {
       total++;
@@ -64,7 +67,7 @@ export function fitReplacement(match: string, query: string, replacement: string
 /** Every change a Replace all makes to one text. */
 export function replaceEdits(text: string, re: RegExp, query: string, replacement: string, matchCase: boolean): TextEdit[] {
   const curly = /[’“”]/.test(text);
-  return [...text.matchAll(re)]
+  return [...blankSceneNames(text).matchAll(re)]
     .map((m) => ({ from: m.index!, to: m.index! + m[0].length, insert: fitReplacement(m[0], query, replacement, matchCase, curly) }))
     .filter((e) => text.slice(e.from, e.to) !== e.insert);
 }

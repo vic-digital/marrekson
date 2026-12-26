@@ -1,6 +1,7 @@
 // Scraps: passages cut from the manuscript and kept in the Scrapyard (scrapyard/*.md),
 // each with the chapter it came from and a sentence of context on either side.
 import { makeFile, splitFile, slugify } from './frontmatter';
+import { withoutSceneNames } from './scenes';
 
 export interface Scrap {
   path: string;
@@ -68,7 +69,7 @@ export function parseScrap(path: string, sha: string, content: string): Scrap {
 }
 
 export function scrapName(text: string, taken: Set<string>) {
-  const words = slugify(text.replace(/[*_=<>\\[\]]/g, ' ').split(/\s+/).slice(0, 6).join(' ')).slice(0, 48) || 'scrap';
+  const words = slugify(withoutSceneNames(text).replace(/[*_=<>\\[\]]/g, ' ').split(/\s+/).slice(0, 6).join(' ')).slice(0, 48) || 'scrap';
   const day = new Date().toISOString().slice(0, 10);
   let name = `scrapyard/${day}-${words}.md`;
   for (let i = 2; taken.has(name); i++) name = `scrapyard/${day}-${words}-${i}.md`;
@@ -76,13 +77,13 @@ export function scrapName(text: string, taken: Set<string>) {
 }
 
 /** Plain words, for the ghosted context. */
-export const plainText = (md: string) => md.replace(/<\/?(u|mark)\b[^>]*>/gi, '').replace(/\*\*|==/g, '').replace(/(^|[^*\w])\*(?=\S)|(?<=\S)\*(?![*\w])/g, '$1').replace(/\\([[\]*_])/g, '$1');
+export const plainText = (md: string) => withoutSceneNames(md).replace(/<\/?(u|mark)\b[^>]*>/gi, '').replace(/\*\*|==/g, '').replace(/(^|[^*\w])\*(?=\S)|(?<=\S)\*(?![*\w])/g, '$1').replace(/\\([[\]*_])/g, '$1');
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** Markdown-lite to safe HTML: bold, italic, underline, highlights, paragraphs. Nothing else gets through. */
 export function proseHtml(md: string) {
-  return md.split(/\n{2,}/).map((para) => {
+  return withoutSceneNames(md).split(/\n{2,}/).map((para) => {
     let h = esc(para.replace(/\\([[\]*_])/g, '$1'));
     h = h.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       .replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g, '$1<em>$2</em>')

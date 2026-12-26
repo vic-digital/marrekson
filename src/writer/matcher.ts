@@ -1,4 +1,5 @@
 import type { Entry } from './types';
+import { blankSceneNames } from './scenes';
 
 export interface Hit { from: number; to: number; entry: Entry }
 
@@ -55,7 +56,8 @@ export class Matcher {
     this.size = s.length + i.length;
   }
 
-  find(text: string): Hit[] {
+  find(source: string): Hit[] {
+    const text = blankSceneNames(source); // a scene's name is not part of the story
     const hits: Hit[] = [];
     const run = (re: RegExp | null, lookup: (m: string) => Entry | undefined) => {
       if (!re) return;
