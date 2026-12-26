@@ -1,10 +1,11 @@
 // Ties a picture to its paragraph by the paragraph's opening words. Used by the editor and by exports.
+import { withoutSceneNames } from './scenes';
 
 /** `at`: the paragraph's opening words. `n`: which one, when several paragraphs start the same (0 or absent: the first). */
 export interface Anchor { at: string; n?: number }
 
 /** The opening words that tie a picture to its paragraph: plain text, first 60 characters. */
-export const anchorOf = (line: string) => line.replace(/[*_=]|<\/?(u|mark)\b[^>]*>|\\/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+export const anchorOf = (line: string) => withoutSceneNames(line).replace(/[*_=]|<\/?(u|mark)\b[^>]*>|\\/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
 
 /** The anchor for one line of a chapter, or null for a line a picture can't belong to (blank, a scene break). */
 export function anchorAt(lines: string[], i: number): Anchor | null {

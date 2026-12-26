@@ -1,4 +1,5 @@
 import YAML from 'yaml';
+import { withoutSceneNames } from './scenes';
 
 // Keeps a file's header exactly as written, so saving never reformats it.
 export function splitFile(text: string) {
@@ -26,7 +27,7 @@ export const slugify = (s: string) =>
   String(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
     .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-export const countWords = (text: string) => (text.match(/[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu) || []).length;
+export const countWords = (text: string) => (withoutSceneNames(text).match(/[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu) || []).length;
 
 // An editable header: change fields in place and get the header text back, keeping
 // field order, quoting and comments for everything that was not touched.
