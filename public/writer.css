@@ -1053,6 +1053,23 @@ body.para-narrow .para-img { display: none; }
 .para-ghost:hover { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 body.no-graphics .para-ghost { display: none !important; }
 
+/* ---------- novel strip: the whole book down the right side of Write ---------- */
+#novel-strip { display: none; }
+#editor.has-strip { padding-right: 36px; }
+#editor.has-strip #novel-strip { position: absolute; top: 8px; bottom: 8px; right: 6px; width: 22px; display: flex; flex-direction: column; gap: min(2px, calc(20% / var(--n, 1))); }
+/* Tall enough to point at however short the chapter, unless the book has too many chapters to fit that way. */
+.ns-chapter { position: relative; display: block; flex: 1 1 0; min-height: min(7px, calc(70% / var(--n, 1))); width: 100%; padding: 0; border: 0; border-radius: 2px; background: var(--pov, var(--faint)); opacity: 0.7; cursor: pointer; }
+.ns-chapter:hover, .ns-chapter[aria-current='true'] { opacity: 1; }
+.ns-chapter i { position: absolute; left: 0; right: 0; height: clamp(1px, calc(20% / var(--scenes, 1)), 2px); background: color-mix(in srgb, var(--pov, var(--faint)) 35%, #000); pointer-events: none; }
+.ns-here { position: absolute; left: -5px; right: -3px; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--ink); box-shadow: 0 0 0 1px var(--paper); pointer-events: none; }
+#novel-strip-tip { position: fixed; z-index: 45; width: max-content; max-width: 300px; padding: 8px 12px; background: var(--panel); color: var(--ink); border: 1px solid var(--rule); border-left: 4px solid var(--pov); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); font-size: 13px; line-height: 1.4; pointer-events: none; }
+.ns-title { font-weight: 650; }
+.ns-blurb { margin-top: 2px; }
+.ns-facts { margin-top: 4px; font-size: 12px; color: var(--muted); }
+body.focus #editor.has-strip { padding-right: 0; }
+body.focus #editor #novel-strip { display: none; }
+@media (max-width: 900px) { #editor.has-strip { padding-right: 0; } #editor.has-strip #novel-strip { display: none; } }
+
 /* ---------- top bar (22 Dec 2026): Write / Plan / Codex in the middle; settings on the right, Side Panel last ---------- */
 #bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 14px; }
 #bar .bar-left { display: flex; align-items: center; gap: 6px; min-width: 0; }

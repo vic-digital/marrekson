@@ -31,6 +31,7 @@ import { createTimeline, type Timeline } from './timeline';
 import { createFamily, type Family } from './family';
 import { createGrid, type Grid } from './grid';
 import { createPlayer, withMusic } from './music';
+import { createNovelStrip, sceneStarts, type Scene, type StripChapter } from './novel-strip';
 import { folderRank, folderOrder, ROLES, roleOf, resolveRef, primaries, isSecondary, isUnderRole, ownerOf, plotlineCharacters, withInheritedLook, povColor, lensList, lensOf, loadLenses, saveLenses } from './groups';
 import type { Entry, TreeFile, WriterIndex } from './types';
 import '@fontsource/literata/400.css';
@@ -203,6 +204,7 @@ function paintWords() {
     el('span', { title: delta ? `${delta > 0 ? '+' : ''}${delta.toLocaleString()} today` : 'Words in this chapter' }, `${isCardPath(current.path) ? 'Card' : W().chapter} ${n.toLocaleString()}${delta ? ` (${delta > 0 ? '+' : ''}${delta.toLocaleString()})` : ''}`),
     el('span', { title: `Words in ${b?.name || 'this book'}` }, `${W().book} ${novel.toLocaleString()}`),
     sk ? el('span', { title: `Words in every book of ${sk}` }, `${W().series} ${series.toLocaleString()}`) : '');
+  novelStrip.render();
 }
 /** The blurb and date beside the chapter title. */
 function paintTitleInfo() {
@@ -1624,7 +1626,46 @@ function renderNav() {
     nav.append(details);
   }
   paintSpine();
+  novelStrip.render();
 }
+
+// ---------- novel strip ----------
+const sceneMemo = new Map<string, { sha: string; length: number; scenes: Scene[] }>();
+/** A closed chapter's length and scenes, worked out once for each saved version. */
+function storedScenes(info: { path: string; sha: string; text: string }) {
+  const m = sceneMemo.get(info.path);
+  if (m && m.sha === info.sha) return m;
+  const { body } = splitFile(info.text);
+  const made = { sha: info.sha, length: body.length, scenes: sceneStarts(body) };
+  sceneMemo.set(info.path, made);
+  return made;
+}
+function stripChapters(): StripChapter[] {
+  const book = current && bookOf(current.path);
+  if (!book) return [];
+  return book.paths.filter((p) => !isCardPath(p)).map((path) => {
+    const d = chapterData(path);
+    const base = { path, title: chapterTitle(path), blurb: String(d?.alt_title || ''), pov: linkLabel(String(d?.pov || '').trim()), color: chapterColor(path) };
+    if (path === current?.path) { const body = bodyText(); return { ...base, words: countWords(body), counted: true, length: body.length, scenes: sceneStarts(body) }; }
+    const info = book.info.get(path);
+    if (info) { const { length, scenes } = storedScenes(info); return { ...base, words: storedWords(book, path), counted: true, length, scenes }; }
+    // Not read yet: about six characters to a word.
+    return { ...base, words: Math.round((tree.find((f) => f.path === path)?.size || 0) / 6), counted: false, length: 0, scenes: [] };
+  });
+}
+const novelStrip = createNovelStrip($('editor'), view, {
+  chapters: stripChapters,
+  current: () => current?.path || '',
+  go: (path, offset) => void (async () => {
+    await openFile(path);
+    if (current?.path !== path) return;
+    if (wholeBook) { jumpTo(path, offset, 0, 'start'); return; }
+    const at = Math.min(offset, view.state.doc.length);
+    if (at) view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 40 }) });
+    else { view.dispatch({ selection: { anchor: 0 } }); view.scrollDOM.scrollTop = 0; }
+    view.focus();
+  })(),
+});
 
 // ---------- book art: covers and spines ----------
 let editingArt = '';
@@ -2427,12 +2468,12 @@ function followCursor() {
   afterChapterSwitch(true);
 }
 
-function jumpTo(path: string, offset = 0, length = 0) {
+function jumpTo(path: string, offset = 0, length = 0, y: 'center' | 'start' = 'center') {
   const r = rangeOf(path);
   const at = Math.min(r.from + offset, r.to);
   view.dispatch({
     selection: length ? { anchor: at, head: Math.min(at + length, r.to) } : { anchor: at },
-    effects: EditorView.scrollIntoView(offset ? at : headPos(path), { y: offset ? 'center' : 'start', yMargin: 10 }),
+    effects: EditorView.scrollIntoView(offset ? at : headPos(path), { y: offset ? y : 'start', yMargin: offset && y === 'start' ? 40 : 10 }),
   });
   followCursor();
   view.focus();
