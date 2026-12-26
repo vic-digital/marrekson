@@ -10,6 +10,9 @@ const BREAK = /^\s*(?:\*(?:\s*\*){2,}|-(?:\s*-){2,})\s*(?:<!--\s*scene:\s*(.*?)\
 
 export interface Scene { at: number; name: string }
 
+/** The writer's own part of a scene's name. A saved {scene} stands for the default name ("Chapter 4 - Scene 2"), which the strip already says. */
+const ownName = (name: string, scene: number) => name.replace(/^\{scene\}[\s:–—-]*/, '').replaceAll('{scene}', `Scene ${scene}`);
+
 /** Where each scene after the first begins. Breaks side by side count once, and a break with no text before or after it marks nothing. */
 export function sceneStarts(body: string): Scene[] {
   const out: Scene[] = [];
@@ -21,7 +24,7 @@ export function sceneStarts(body: string): Scene[] {
     const m = line.match(BREAK);
     if (m) { broken = text; name = m[1] || name; }
     else if (line.trim()) {
-      if (broken) out.push({ at: pos, name });
+      if (broken) out.push({ at: pos, name: ownName(name, out.length + 2) });
       broken = false;
       name = '';
       text = true;
