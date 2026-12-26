@@ -112,11 +112,13 @@ export function createNovelStrip(host: HTMLElement, view: EditorView, hooks: Str
     return b;
   }
 
-  /** The scene under the pointer, counting from 0. */
+  /** The scene to go to from here, counting from 0: the one whose line is within a few pixels, or else the one under the pointer. */
   function sceneAt(c: StripChapter, b: HTMLElement, y: number) {
     const r = b.getBoundingClientRect();
-    const at = r.height ? (y - r.top) / r.height : 0;
-    return c.scenes.filter((s) => share(c, s.at) <= at).length;
+    const tops = [0, ...c.scenes.map((s) => share(c, s.at) * r.height)];
+    const far = (n: number) => Math.abs(tops[n] - (y - r.top));
+    const near = tops.reduce((best, _, n) => (far(n) < far(best) ? n : best), 0);
+    return far(near) <= 4 ? near : tops.findLastIndex((t) => t <= y - r.top);
   }
 
   // ---------- where the reader is ----------
