@@ -1052,6 +1052,10 @@ body.para-narrow .para-img { display: none; }
 .para-ghost { position: fixed; z-index: 30; height: 64px; border: 1.5px dashed var(--rule); border-radius: 8px; background: transparent; color: var(--faint); font-size: 12px; }
 .para-ghost:hover { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 body.no-graphics .para-ghost { display: none !important; }
+.para-ghost.dropping { pointer-events: none; border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* a picture is being dragged over a place that takes one */
+.image-over { outline: 2px dashed var(--accent); outline-offset: 3px; border-radius: 8px; }
+.img-field > small { color: var(--faint); }
 
 /* ---------- novel strip: the whole book down the right side of Write ---------- */
 #novel-strip { display: none; }

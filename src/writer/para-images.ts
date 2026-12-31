@@ -7,6 +7,7 @@
 // (`n: 1` is added when an earlier paragraph starts with the same words.)
 import { StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { imageZone } from './image-drop';
 import { partsOf } from './manuscript';
 import { anchorAt, findAnchors, type Anchor } from './para-anchor';
 
@@ -18,6 +19,8 @@ export interface ParaImageHooks {
   url: (key: string) => string;
   remove: (img: ParaImage) => void;
   replace: (img: ParaImage) => void;
+  /** A picture dropped or pasted onto this one. */
+  take: (img: ParaImage, file: File) => void | Promise<unknown>;
 }
 
 class ImageWidget extends WidgetType {
@@ -26,6 +29,7 @@ class ImageWidget extends WidgetType {
   toDOM(view: EditorView) {
     const box = document.createElement('span');
     box.className = 'para-img';
+    imageZone(box, { use: (file) => this.hooks.take(this.img, file) });
     box.setAttribute('contenteditable', 'false');
     const pic = document.createElement('img');
     pic.onload = () => layoutPictures(view);

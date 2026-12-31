@@ -22,6 +22,7 @@ import { paraImagesExtension, setParaImages, layoutPictures, picturePositions, a
 import { sceneBreaksExtension, sceneGhost } from './scene-breaks';
 import { chapterHeadExtension, setHead, setHeadHooks, HEAD_WIDTH, type HeadPicture } from './chapter-head';
 import { setBox } from './setbox';
+import { imageZone, installImageDrop, UNREADABLE, type Where } from './image-drop';
 import { commentMarksExtension, setCommentMarks, type CommentMark } from './comment-marks';
 import { manuscriptExtension, joinBook, partsOf, partAt, setHeadings, type Heading } from './manuscript';
 import { noteFile, parseNote, notePath, isNotePath, type Note, type NoteKind } from './notes';
@@ -95,8 +96,9 @@ extensions.push(paraImagesExtension({
   url: (key) => `${MEDIA}/${key}`,
   remove: (img) => setParaImage(img, null),
   replace: (img) => pickParaImage(img),
+  take: (img, file) => takePicture(img.path, chapterTitle(img.path), file, (key) => setParaImage(img, key)),
 }, () => current?.path || ''));
-setHeadHooks({ url: (key) => `${MEDIA}/${key}`, pick: (path) => pickHeadPicture(path), remove: (path) => setHeadPicture(path, null), resize: (path, width) => setHeadPicture(path, undefined, width), word: () => W().chapter });
+setHeadHooks({ url: (key) => `${MEDIA}/${key}`, pick: (path) => pickHeadPicture(path), take: (path, file) => takePicture(path, `${chapterTitle(path)} top`, file, (key) => setHeadPicture(path, key)), remove: (path) => setHeadPicture(path, null), resize: (path, width) => setHeadPicture(path, undefined, width), word: () => W().chapter });
 extensions.push(chapterHeadExtension);
 extensions.push(sceneBreaksExtension({
   single: () => current?.path || '',
@@ -462,7 +464,10 @@ function renderEntry(body: HTMLElement, e: Entry, center = false) {
     big.onclick = () => showCodexPage(e.id);
     body.append(el('div', { className: 'entry-top' }, back, big));
   }
-  body.append(el('h2', { className: 'entry-name' }, e.name));
+  const name = el('h2', { className: 'entry-name' }, e.name);
+  body.append(name);
+  // A picture dropped or pasted on an entry opens it for editing with the picture in place, to save or cancel.
+  imageZone(body, { broad: true, when: () => name.isConnected, use: (file) => { droppedPicture = file; edit.click(); } });
   const meta = el('div', { className: 'entry-meta' }, el('span', { className: `cx-badge cx-bg-${e.folder}`, style: colorStyle(e) }, typeLabel(e.folder)));
   if (e.status) meta.append(el('span', { className: 'cx-status' }, e.status));
   const edit = el('button', { type: 'button', className: 'link edit-entry' }, 'Edit');
@@ -570,6 +575,8 @@ function appearsIn(e: Entry) {
 }
 
 // ---------- edit an entry ----------
+/** A picture dropped on an entry that was not being edited yet. */
+let droppedPicture: File | null = null;
 
 function renderEntryEditor(body: HTMLElement, e: Entry) {
   const form = el('form', { className: 'entry-edit' });
@@ -719,22 +726,27 @@ function renderEntryEditor(body: HTMLElement, e: Entry) {
     const file = el('input', { type: 'file', accept: 'image/*', hidden: true });
     const pick = el('button', { type: 'button', className: 'link' }, image ? 'Replace image' : '+ Add image');
     pick.onclick = () => file.click();
-    file.onchange = async () => {
-      const f = file.files?.[0];
-      if (!f) return;
-      pick.textContent = 'Uploading…';
-      imgError.textContent = '';
-      try { image = await uploadImage(f, e); paintImage(); }
-      catch (err) { imgError.textContent = err instanceof ApiError ? err.message : 'Could not upload the image.'; paintImage(); }
-    };
+    file.onchange = () => { const f = file.files?.[0]; if (f) void takeImage(f); };
     const actions = el('div', { className: 'img-actions' }, pick, file);
     if (image) {
       const rm = el('button', { type: 'button', className: 'link' }, 'Remove');
       rm.onclick = () => { image = ''; paintImage(); };
       actions.append(rm);
     }
-    imgBox.append(actions);
+    imgBox.append(actions, el('small', {}, 'Or drop a picture here, or paste one.'));
   };
+  const takeImage = async (f: File) => {
+    imgBox.querySelector('.img-actions')!.replaceChildren('Uploading…');
+    imgError.textContent = '';
+    save.disabled = saveTop.disabled = true; // saving now would leave the picture out
+    try { image = await uploadImage(f, e); }
+    catch (err) { imgError.textContent = err instanceof ApiError ? err.message : 'Could not upload the image.'; }
+    save.disabled = saveTop.disabled = false;
+    paintImage();
+    imgBox.scrollIntoView({ block: 'nearest' });
+  };
+  imageZone(imgBox, { use: takeImage });
+  imageZone(form, { broad: true, use: takeImage, over: () => imgBox.classList.add('image-over'), out: () => imgBox.classList.remove('image-over') });
   paintImage();
   form.append(el('div', { className: 'field-label' }, 'Image'), imgBox, imgError);
   const music = el('textarea', { name: 'music', rows: 2, value: (e.music || []).join('\n'), placeholder: 'https://suno.com/playlist/…', spellcheck: false });
@@ -904,6 +916,7 @@ function renderEntryEditor(body: HTMLElement, e: Entry) {
     }
   };
   body.append(form);
+  if (droppedPicture) { const f = droppedPicture; droppedPicture = null; void takeImage(f); }
 }
 
 
@@ -1691,19 +1704,18 @@ function bookArtEditor(book: Book) {
     const file = el('input', { type: 'file', accept: 'image/*', hidden: true });
     const pick = el('button', { type: 'button', className: 'link' }, now ? 'Replace' : `+ Add ${label.toLowerCase()}`);
     pick.onclick = () => file.click();
-    file.onchange = async () => {
-      const f = file.files?.[0];
-      if (!f) return;
+    const take = async (f: File) => {
       pick.textContent = 'Uploading…';
       err.textContent = '';
       try { await setBookArt(book, key, await uploadImageAs(f, 'books', `${book.name || 'book'}-${key}`, 1800)); }
       catch (e) { err.textContent = e instanceof ApiError ? e.message : 'Could not upload the picture.'; pick.textContent = 'Try again'; }
     };
+    file.onchange = () => { const f = file.files?.[0]; if (f) void take(f); };
     const parts: (Node | string)[] = [el('strong', {}, label)];
     if (now) parts.push(el('img', { src: `${MEDIA}/${now}`, alt: '' }));
     parts.push(pick, file);
     if (now) { const rm = el('button', { type: 'button', className: 'link' }, 'Remove'); rm.onclick = () => void setBookArt(book, key, ''); parts.push(rm); }
-    return el('div', { className: 'art-row' }, ...parts);
+    return imageZone(el('div', { className: 'art-row', title: `Drop a picture here for the ${label.toLowerCase()}, or point here and paste one` }, ...parts), { use: take });
   };
   box.append(row('cover', 'Cover'), row('spine', 'Spine'), err);
   return box;
@@ -2649,22 +2661,24 @@ function pickParaImage(img: ParaImage) {
 /** Asks for a picture file, uploads it, and hands back its key. */
 function pickPicture(path: string, name: string, use: (key: string) => void) {
   const input = el('input', { type: 'file', accept: 'image/*' });
-  input.onchange = async () => {
-    const file = input.files?.[0];
-    if (!file) return;
-    setStatus('Uploading the picture…', 'busy');
-    try {
-      const b = bookOf(path);
-      use(await uploadImageAs(file, 'chapters', `${b?.abbr || 'book'}-${name}`, 1600));
-    } catch (err) {
-      setStatus('Not uploaded', 'warn');
-      banner(err instanceof ApiError ? err.message : 'Could not upload the picture.');
-    }
-  };
+  input.onchange = () => { const file = input.files?.[0]; if (file) void takePicture(path, name, file, use); };
   input.click();
 }
+/** Uploads a picture for a chapter or card, however it arrived, and hands back its key. */
+async function takePicture(path: string, name: string, file: File, use: (key: string) => void) {
+  setStatus('Uploading the picture…', 'busy');
+  try {
+    const b = bookOf(path);
+    const key = await uploadImageAs(file, 'chapters', `${b?.abbr || 'book'}-${name}`, 1600);
+    if (current?.path !== path && !segs.has(path)) throw new ApiError(0, `“${name}” was closed before the picture was ready. Open it and add the picture again.`);
+    use(key);
+  } catch (err) {
+    setStatus('Not uploaded', 'warn');
+    banner(err instanceof ApiError ? err.message : 'Could not upload the picture.', [{ label: 'OK', run: () => {} }]);
+  }
+}
 // Hover to the left of a paragraph: a ghost "+ Add image" box appears in the margin.
-const paraGhost = el('button', { type: 'button', className: 'para-ghost', hidden: true }, '+ Add image');
+const paraGhost = el('button', { type: 'button', className: 'para-ghost', hidden: true, title: 'Click to choose a picture, drop one here, or point here and paste' }, '+ Add image');
 document.body.append(paraGhost);
 let ghostAt: ParaImage | null = null;
 function layoutParaImages() {
@@ -2691,16 +2705,70 @@ $('editor').addEventListener('mousemove', (e) => {
   // Not beside the chapter's name, nor where a picture already is.
   if (!here || top == null || e.clientY < top - 6 || picturePositions(view.state).has(line.from)) { paraGhost.hidden = true; return; }
   ghostAt = { ...here, key: '' };
+  showParaGhost(content, top);
+});
+function showParaGhost(content: DOMRect, top: number) {
   const w = Math.max(90, Math.min(220, parseFloat(getComputedStyle(document.body).getPropertyValue('--para-img-w')) || 160));
   paraGhost.style.width = `${w}px`;
   paraGhost.style.top = `${Math.max(content.top, top)}px`;
   paraGhost.style.left = `${content.left - (parseFloat(getComputedStyle(document.body).getPropertyValue('--para-img-gap')) || 20) - w}px`;
   paraGhost.hidden = false;
-});
+}
 $('editor').addEventListener('mouseleave', (e) => { if (e.relatedTarget !== paraGhost) paraGhost.hidden = true; });
 paraGhost.addEventListener('mouseleave', () => { paraGhost.hidden = true; });
 paraGhost.onclick = () => { if (ghostAt) pickParaImage(ghostAt); paraGhost.hidden = true; };
 view.scrollDOM.addEventListener('scroll', () => { paraGhost.hidden = true; });
+
+// ---------- pictures dropped or pasted into the text ----------
+/** The start of the paragraph at `pos`; on a blank line or a scene break, the nearest one above, else below. */
+function paragraphNear(pos: number) {
+  const single = current?.path || '';
+  const doc = view.state.doc;
+  const start = doc.lineAt(pos).number;
+  const fits = (n: number) => { const from = doc.line(n).from; return anchorHere(view.state, from, single) ? from : null; };
+  for (let n = start; n >= 1; n--) { const at = fits(n); if (at != null) return at; }
+  for (let n = start + 1; n <= doc.lines; n++) { const at = fits(n); if (at != null) return at; }
+  return null;
+}
+const paragraphAtY = (y: number) => paragraphNear(view.posAtCoords({ x: view.contentDOM.getBoundingClientRect().left + 4, y }, false));
+async function takeParaPicture(file: File, { y, how }: Where) {
+  const say = (text: string) => banner(text, [{ label: 'OK', run: () => {} }]);
+  if (!showArt) return say('Pictures are hidden. Turn on Graphics at the top, then add the picture again.');
+  if (document.body.classList.contains('para-narrow')) return say('There is no room for pictures beside the text. Make the window wider or the side panel narrower, then add the picture again.');
+  // A paste goes beside the paragraph being written, or the one whose "+ Add image" box is showing.
+  const byPointer = how === 'drop' || (how === 'point' && (!paraGhost.hidden || !view.hasFocus));
+  let spot = byPointer ? paragraphAtY(y) : paragraphNear(view.state.selection.main.head);
+  paraGhost.hidden = true;
+  const first = spot == null ? null : anchorHere(view.state, spot, current?.path || '');
+  if (spot == null || !first) return say('A picture goes beside a paragraph, and there is none here yet. Write something first.');
+  if (picturePositions(view.state).has(spot)) return say('That paragraph already has a picture. To replace it, drop the new one on the picture itself.');
+  // The writer may keep typing while it uploads: follow the paragraph.
+  const gen = stateGen;
+  const unsub = onDocChange((c) => { spot = c.mapPos(spot!, 1); });
+  await takePicture(first.path, chapterTitle(first.path), file, (key) => {
+    const now = stateGen === gen ? anchorHere(view.state, spot!, current?.path || '') : null;
+    setParaImage({ ...(now?.path === first.path ? now : first), key: '' }, key);
+  });
+  unsub();
+}
+const paraGhostText = paraGhost.textContent;
+const overText = {
+  broad: true,
+  when: () => mode === 'write' && !!current,
+  use: takeParaPicture,
+  over: (_x: number, y: number) => {
+    const at = showArt && !document.body.classList.contains('para-narrow') ? paragraphAtY(y) : null;
+    const top = at == null || picturePositions(view.state).has(at) ? null : view.coordsAtPos(at)?.top;
+    paraGhost.classList.add('dropping');
+    paraGhost.textContent = 'Drop picture here';
+    if (top == null) paraGhost.hidden = true;
+    else showParaGhost(view.contentDOM.getBoundingClientRect(), top);
+  },
+  out: () => { paraGhost.classList.remove('dropping'); paraGhost.textContent = paraGhostText; paraGhost.hidden = true; },
+};
+imageZone($('editor'), overText);
+imageZone(paraGhost, { ...overText, broad: false });
+installImageDrop({ say: (text) => banner(text, [{ label: 'OK', run: () => {} }]) });
 sceneGhost(view, $('editor'), () => mode === 'write' && !!current && !isCardPath(current.path));
 
 // ---------- images ----------
@@ -2713,13 +2781,15 @@ async function uploadImageAs(file: File, folder: string, name: string, longSide 
   let ext = (file.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
   if (!/^(jpg|png|webp|gif)$/.test(ext)) ext = 'jpg';
   if (ext !== 'gif') {
-    const bmp = await createImageBitmap(file);
+    const bmp = await createImageBitmap(file).catch(() => { throw new ApiError(0, UNREADABLE); });
     const scale = Math.min(1, longSide / Math.max(bmp.width, bmp.height));
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(bmp.width * scale);
     canvas.height = Math.round(bmp.height * scale);
-    canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
     const keepPng = ext === 'png' && file.size < 600_000;
+    const ctx = canvas.getContext('2d')!;
+    if (!keepPng) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); } // JPG has no see-through
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
     ext = keepPng ? 'png' : 'jpg';
     blob = await new Promise<Blob>((ok, bad) => canvas.toBlob((b) => (b ? ok(b) : bad(new Error('resize failed'))), keepPng ? 'image/png' : 'image/jpeg', 0.86));
   }
