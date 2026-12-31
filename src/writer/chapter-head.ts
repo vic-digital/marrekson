@@ -3,6 +3,7 @@
 // `header_image` (an R2 key) and `header_width` (percent of the text width, 50 when absent).
 import { StateEffect, StateField, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
+import { imageZone } from './image-drop';
 
 export const HEAD_WIDTH = 50;
 export interface HeadPicture { key: string; width: number }
@@ -10,6 +11,8 @@ export interface HeadPicture { key: string; width: number }
 export interface HeadHooks {
   url: (key: string) => string;
   pick: (path: string) => void;
+  /** A picture dropped or pasted here. */
+  take: (path: string, file: File) => void | Promise<unknown>;
   remove: (path: string) => void;
   resize: (path: string, width: number) => void;
   /** The project's word for a chapter. */
@@ -24,6 +27,7 @@ export const samePicture = (a?: HeadPicture | null, b?: HeadPicture | null) => (
 export function headPicture(view: EditorView, path: string, pic: HeadPicture | null | undefined): HTMLElement {
   const box = document.createElement('div');
   box.className = 'head-pic';
+  imageZone(box, { use: (file) => hooks?.take(path, file) });
   const button = (text: string, title: string, run: () => void, disabled = false) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -35,7 +39,7 @@ export function headPicture(view: EditorView, path: string, pic: HeadPicture | n
     return b;
   };
   if (!pic?.key) {
-    const add = button(`+ Add ${hooks?.word() || 'Chapter'} Image`, 'A picture at the top, centered under the name', () => hooks?.pick(path));
+    const add = button(`+ Add ${hooks?.word() || 'Chapter'} Image`, 'A picture at the top, centered under the name. Click to choose one, drop one here, or point here and paste.', () => hooks?.pick(path));
     add.className = 'head-ghost';
     box.append(add);
     return box;
